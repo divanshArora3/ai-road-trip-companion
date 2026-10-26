@@ -1,0 +1,183 @@
+import { useState } from 'react'
+
+const API = 'http://127.0.0.1:8000/api/trips/plan'
+
+export default function App() {
+  const [form, setForm] = useState({
+    origin: 'Bengaluru',
+    start_date: '2026-11-14',
+    duration_days: 3,
+    travelers: 2,
+    budget_inr: 12000,
+    interests: 'scenic drives, mountains, photography, food',
+    max_driving_hours_per_day: 5,
+    vehicle_mileage_kmpl: 15,
+    fuel_price_inr_per_litre: 105
+  })
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  function update(key, value) {
+    setForm(prev => ({ ...prev, [key]: value }))
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    setLoading(true)
+    setError('')
+    setResult(null)
+    const payload = {
+      ...form,
+      duration_days: Number(form.duration_days),
+      travelers: Number(form.travelers),
+      budget_inr: Number(form.budget_inr),
+      max_driving_hours_per_day: Number(form.max_driving_hours_per_day),
+      vehicle_mileage_kmpl: Number(form.vehicle_mileage_kmpl),
+      fuel_price_inr_per_litre: Number(form.fuel_price_inr_per_litre),
+      interests: form.interests.split(',').map(s => s.trim()).filter(Boolean)
+    }
+    try {
+      const response = await fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.detail || 'Could not plan this trip.')
+      setResult(data)
+    } catch (e) {
+      setError(`${e.message}. Check that the FastAPI backend is running on port 8000.`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <main className="shell">
+      <nav className="nav">
+        <div className="brand-mark">R</div>
+        <div className="brand">roadwise<span> / AI trip companion</span></div>
+        <div className="status"><i /> DEMO MODE</div>
+      </nav>
+
+      <section className="hero">
+        <p className="eyebrow">YOUR NEXT GREAT DRIVE STARTS HERE</p>
+        <h1>Less planning.<br /><em>More discovering.</em></h1>
+        <p className="hero-copy">Tell us what kind of road trip you want. Roadwise builds a draft plan around your interests, time, and budget.</p>
+      </section>
+
+      <section className="workspace">
+        <form className="panel form-panel" onSubmit={submit}>
+          <div className="panel-heading">
+            <div><p className="eyebrow">01 / YOUR JOURNEY</p><h2>Plan your escape</h2></div>
+            <span className="step-badge">TRIP INPUT</span>
+          </div>
+
+          <label>Starting point
+            <input value={form.origin} onChange={e => update('origin', e.target.value)} required />
+          </label>
+
+          <div className="two-col">
+            <label>Start date
+              <input type="date" value={form.start_date} onChange={e => update('start_date', e.target.value)} required />
+            </label>
+            <label>Duration (days)
+              <input type="number" min="1" max="14" value={form.duration_days} onChange={e => update('duration_days', e.target.value)} required />
+            </label>
+          </div>
+
+          <div className="two-col">
+            <label>Travelers
+              <input type="number" min="1" max="20" value={form.travelers} onChange={e => update('travelers', e.target.value)} required />
+            </label>
+            <label>Total budget (₹)
+              <input type="number" min="1" value={form.budget_inr} onChange={e => update('budget_inr', e.target.value)} required />
+            </label>
+          </div>
+
+          <label>What are you into?
+            <input value={form.interests} onChange={e => update('interests', e.target.value)} placeholder="mountains, food, photography" required />
+            <small>Separate interests with commas.</small>
+          </label>
+
+          <div className="two-col">
+            <label>Max driving hours / day
+              <input type="number" min="0.5" max="12" step="0.5" value={form.max_driving_hours_per_day} onChange={e => update('max_driving_hours_per_day', e.target.value)} required />
+            </label>
+            <label>Vehicle mileage (km/l)
+              <input type="number" min="1" max="100" value={form.vehicle_mileage_kmpl} onChange={e => update('vehicle_mileage_kmpl', e.target.value)} required />
+            </label>
+          </div>
+
+          <label>Fuel price (₹/litre)
+            <input type="number" min="1" value={form.fuel_price_inr_per_litre} onChange={e => update('fuel_price_inr_per_litre', e.target.value)} required />
+          </label>
+
+          <button className="primary-btn" disabled={loading}>
+            {loading ? 'Building your plan…' : 'Generate trip plan'} <span>↗</span>
+          </button>
+          <p className="form-footnote">Demo estimates only. Live routing and provider integrations are not enabled yet.</p>
+        </form>
+
+        <section className="panel result-panel">
+          {!result && !error && (
+            <div className="empty-state">
+              <div className="route-illustration"><span>⌁</span><div className="route-line" /><span>✦</span></div>
+              <p className="eyebrow">YOUR CANVAS</p>
+              <h2>Your next adventure,<br />mapped out.</h2>
+              <p>Your itinerary, budget breakdown, and planning checks will appear here.</p>
+              <div className="feature-row"><span>01&nbsp; Research</span><span>02&nbsp; Plan</span><span>03&nbsp; Verify</span></div>
+            </div>
+          )}
+          {error && <div className="error-box"><h3>We couldn't create the plan</h3><p>{error}</p></div>}
+          {result && <TripResult result={result} />}
+        </section>
+      </section>
+      <footer><span>ROADWISE / BUILD 0.1</span><span>PLAN WITH INTENTION. TRAVEL WITH CURIOSITY.</span></footer>
+    </main>
+  )
+}
+
+function TripResult({ result }) {
+  const money = value => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(value)
+  return (
+    <div className="trip-result">
+      <p className="eyebrow">02 / YOUR DRAFT PLAN</p>
+      <h2>{result.summary}</h2>
+      <div className="budget-card">
+        <div><span>Estimated total</span><strong>{money(result.expenses.total_inr)}</strong></div>
+        <span className={result.expenses.within_budget ? 'pill good' : 'pill bad'}>
+          {result.expenses.within_budget ? 'Within budget' : 'Over budget'}
+        </span>
+      </div>
+      <div className="expense-list">
+        {[
+          ['Fuel', result.expenses.fuel_inr],
+          ['Tolls & parking', result.expenses.tolls_parking_inr],
+          ['Accommodation', result.expenses.accommodation_inr],
+          ['Food', result.expenses.food_inr],
+          ['Activities', result.expenses.activities_inr],
+          ['Contingency', result.expenses.contingency_inr]
+        ].map(([name, value]) => <div key={name}><span>{name}</span><strong>{money(value)}</strong></div>)}
+      </div>
+      <h3 className="section-title">Day-by-day itinerary</h3>
+      <div className="days">
+        {result.itinerary.map(day => (
+          <article className="day-card" key={day.day}>
+            <div className="day-number">D{String(day.day).padStart(2, '0')}</div>
+            <div className="day-content">
+              <h3>{day.title}</h3>
+              <p>Estimated driving: {day.estimated_driving_hours} hours</p>
+              {day.stops.map((stop, i) => <div className="stop" key={i}><strong>{stop.name}</strong><span>{stop.reason}</span></div>)}
+            </div>
+          </article>
+        ))}
+      </div>
+      <div className="warnings">
+        <h3>Planning notes</h3>
+        {result.warnings.map((warning, i) => <p key={i}>• {warning}</p>)}
+      </div>
+    </div>
+  )
+}
