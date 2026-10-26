@@ -37,7 +37,11 @@ npm run dev
 Open the local URL printed by Vite.
 
 ## Optional LLM mode
-Set `LLM_PROVIDER=openai` and `OPENAI_API_KEY` in `backend/.env`. The starter's first version deliberately keeps destination selection and budget verification deterministic; the next implementation step is to add an LLM planner node with structured output and bounded tool access.
+The default `LLM_PROVIDER=mock` mode needs no API key. To enable live model ranking and itinerary text, set `LLM_PROVIDER=openai`, `OPENAI_API_KEY`, and `OPENAI_MODEL` in `backend/.env`. The model is called only by the backend and receives the trip request plus the application's fixed candidate destinations. Structured outputs are validated with Pydantic. Distances and budget amounts remain illustrative; all costs are calculated by the deterministic Python budget service.
+
+The example model identifier in `backend/.env.example` is `gpt-5.4-mini`. OpenAI currently documents it as supporting Structured Outputs and the Responses API; choose a different supported model by setting `OPENAI_MODEL`. See the [model documentation](https://developers.openai.com/api/docs/models/gpt-5.4-mini) and [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs).
+
+After installing backend requirements, verify mock mode with `LLM_PROVIDER=mock` and run `cd backend && ./.venv/bin/python -m pytest`. For a live check, set the three variables above in `backend/.env`, start the backend from `backend/`, then submit a trip in the frontend. The response will report `data_mode: "openai_demo"`; it still uses illustrative candidate and cost data and does not perform live destination research.
 
 ## API
 - `GET /api/health`

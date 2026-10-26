@@ -9,7 +9,7 @@ router = APIRouter(prefix="/trips", tags=["trips"])
 def plan_trip(request: TripPlanRequest):
     try:
         graph = build_trip_graph()
-        result = graph.invoke({"request": request.model_dump(), "issues": []})
+        result = graph.invoke({"request": request.model_dump(mode="json"), "issues": []})
         return TripPlanResponse(**result["response"])
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

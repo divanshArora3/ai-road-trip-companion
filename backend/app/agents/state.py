@@ -8,3 +8,4 @@ class TripState(TypedDict, total=False):
     itinerary: list[dict[str, Any]]
     issues: list[str]
     response: dict[str, Any]
+    data_mode: str
