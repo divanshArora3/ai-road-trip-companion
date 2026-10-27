@@ -37,11 +37,25 @@ npm run dev
 Open the local URL printed by Vite.
 
 ## Optional LLM mode
-The default `LLM_PROVIDER=mock` mode needs no API key. To enable live model ranking and itinerary text, set `LLM_PROVIDER=openai`, `OPENAI_API_KEY`, and `OPENAI_MODEL` in `backend/.env`. The model is called only by the backend and receives the trip request plus the application's fixed candidate destinations. Structured outputs are validated with Pydantic. Distances and budget amounts remain illustrative; all costs are calculated by the deterministic Python budget service.
+The default `LLM_PROVIDER=mock` mode needs no API key. To use Groq for ranking mock place examples and drafting their itinerary text, set `LLM_PROVIDER=groq`, `GROQ_API_KEY`, and optionally `GROQ_MODEL` in `backend/.env`. The default model is `openai/gpt-oss-20b`. The model is called only by the backend. Live Google Places results are not sent to Groq. Outputs are validated with Pydantic.
 
-The example model identifier in `backend/.env.example` is `gpt-5.4-mini`. OpenAI currently documents it as supporting Structured Outputs and the Responses API; choose a different supported model by setting `OPENAI_MODEL`. See the [model documentation](https://developers.openai.com/api/docs/models/gpt-5.4-mini) and [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs).
+Groq hosts open-weight models through an OpenAI-compatible API. The default `GROQ_MODEL=openai/gpt-oss-20b` supports JSON output; you can change it to another Groq model. Create a Groq API key in the [Groq Console](https://console.groq.com/keys). Groq is a hosted API, so requests are sent to Groq; open-weight does not mean locally run.
 
-After installing backend requirements, verify mock mode with `LLM_PROVIDER=mock` and run `cd backend && ./.venv/bin/python -m pytest`. For a live check, set the three variables above in `backend/.env`, start the backend from `backend/`, then submit a trip in the frontend. The response will report `data_mode: "openai_demo"`; it still uses illustrative candidate and cost data and does not perform live destination research.
+## Live place and weather data
+
+Place search defaults to the keyless OpenStreetMap adapter. It geocodes the trip origin with Nominatim and searches nearby OpenStreetMap attraction, historic, and leisure features through Overpass. Results include names, coordinates, available OSM tags, object source links, and retrieval timestamps; missing fields remain unavailable. Public OSM endpoints are shared and may throttle or be busy; the adapter makes one geocoding request and one Overpass request per trip, with no parallel fan-out. Keep usage modest and provide visible OpenStreetMap attribution. OSM data is available under the ODbL; review its attribution and share-alike terms before production. No results return HTTP 404; provider errors, rate limits, and timeouts are reported without falling back to mock results.
+
+Set `PLACES_PROVIDER=mock` for offline development and tests, `PLACES_PROVIDER=osm` for keyless live research, or `PLACES_PROVIDER=google` with `GOOGLE_PLACES_API_KEY` for Google Places API (New). Google requires billing-enabled Cloud project and follows its own pricing and display/storage policies. Google Places content is not sent to Groq, stored in a database, or cached by this application. Do not expose provider keys in the frontend. Read [Overpass usage guidance](https://wiki.openstreetmap.org/wiki/Overpass_API), [OpenStreetMap attribution and license](https://www.openstreetmap.org/copyright), and Google's [Text Search API](https://developers.google.com/maps/documentation/places/web-service/text-search), [setup](https://developers.google.com/maps/documentation/places/web-service/get-api-key), [pricing and quotas](https://developers.google.com/maps/documentation/places/web-service/usage-and-billing), and [Places policies](https://developers.google.com/maps/documentation/places/web-service/policies) before production use.
+
+Google charges according to requested fields and the matching SKU; per-project quotas are managed in Google Cloud Console. Places results are displayed with source links and Google Maps attribution. Google Places content is not sent to Groq, stored in a database, or cached by this application. Do not expose the key in the frontend. Read Google's [Text Search API](https://developers.google.com/maps/documentation/places/web-service/text-search), [setup](https://developers.google.com/maps/documentation/places/web-service/get-api-key), [pricing and quotas](https://developers.google.com/maps/documentation/places/web-service/usage-and-billing), and [Places policies](https://developers.google.com/maps/documentation/places/web-service/policies) before production use.
+
+The Google adapter makes up to three Text Search calls per trip (one general attractions query and up to two interest queries), requesting at most 10 results total. Google policies also require public Terms of Use and a Privacy Policy for the application; add these before production.
+
+Weather defaults to disabled. Set `WEATHER_PROVIDER=open_meteo` to request a daily forecast for the selected provider coordinates. Open-Meteo's public API requires no key for non-commercial use and is limited to 10,000 calls/day, 5,000/hour, and 600/minute. Commercial use requires an Open-Meteo subscription and customer endpoint/key. For a paid account, set `OPEN_METEO_ENDPOINT=https://customer-api.open-meteo.com/v1/forecast` and `OPEN_METEO_API_KEY`. Weather results include a retrieval timestamp and source link, with Open-Meteo attribution in the UI. Forecasts beyond the 16-day horizon are explicitly marked unavailable. See [forecast variables](https://open-meteo.com/en/docs), [terms and free-tier limits](https://open-meteo.com/en/terms), and [commercial plans and licensing](https://open-meteo.com/en/pricing).
+
+Routes and drive times are still unavailable without a routing provider. Fuel totals are withheld when route distance is missing; remaining cost assumptions are marked as illustrative estimates. Provider adapter tests use mocked HTTP responses and make no network calls.
+
+After installing backend requirements, set `LLM_PROVIDER=groq` and `GROQ_API_KEY` in `backend/.env`, configure optional Places and weather providers, start the backend from `backend/`, and submit a trip in the frontend. The response reports each destination's provider, source link, metadata, and retrieval timestamp.
 
 ## API
 - `GET /api/health`
@@ -73,9 +87,8 @@ frontend/src/
 ```
 
 ## Next milestones
-1. Add LLM-based request interpretation and destination research with structured outputs.
-2. Add a real routing provider and clearly label estimates vs verified data.
-3. Add PostgreSQL persistence for saved trips and agent runs.
-4. Add replanning from user follow-up messages.
-5. Add workflow evaluation, tests, observability, and deployment.
+1. Add a real routing provider and route-specific estimates.
+2. Add PostgreSQL persistence for saved trips and agent runs.
+3. Add replanning from user follow-up messages.
+4. Add workflow evaluation, observability, and deployment.
 

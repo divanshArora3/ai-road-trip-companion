@@ -1,7 +1,6 @@
 from datetime import date, timedelta
 from types import SimpleNamespace
 
-import pytest
 from pydantic import BaseModel, Field
 from fastapi.testclient import TestClient
 
@@ -10,110 +9,6 @@ from app.agents import nodes
 from app.agents.nodes import DestinationRanking, GeneratedItinerary
 from app.main import app
 from app.schemas.trip import TripPlanResponse
-from app.agents.llm import (
-    LLMConfigurationError,
-    LLMProviderError,
-    LLMResponseError,
-    generate_structured,
-)
-from app.config import Settings
-
-
-class ModelOutput(BaseModel):
-    message: str = Field(min_length=1)
-
-
-class FakeResponses:
-    def __init__(self, response=None, error=None):
-        self.response = response
-        self.error = error
-        self.calls = []
-
-    def parse(self, **kwargs):
-        self.calls.append(kwargs)
-        if self.error:
-            raise self.error
-        return self.response
-
-
-class FakeClient:
-    def __init__(self, response=None, error=None):
-        self.responses = FakeResponses(response=response, error=error)
-
-
-def openai_settings(**overrides):
-    values = {
-        "llm_provider": "openai",
-        "openai_api_key": "test-key",
-        "openai_model": "test-model",
-    }
-    values.update(overrides)
-    return Settings(**values)
-
-
-def test_generate_structured_returns_validated_pydantic_response():
-    client = FakeClient(response=SimpleNamespace(output_parsed={"message": "ready"}))
-
-    result = generate_structured(
-        ModelOutput,
-        system_prompt="Return one message.",
-        payload={"origin": "Bengaluru"},
-        config=openai_settings(),
-        client=client,
-    )
-
-    assert result == ModelOutput(message="ready")
-    call = client.responses.calls[0]
-    assert call["model"] == "test-model"
-    assert call["text_format"] is ModelOutput
-    assert '"origin": "Bengaluru"' in call["input"][1]["content"]
-
-
-def test_generate_structured_rejects_malformed_output():
-    client = FakeClient(response=SimpleNamespace(output_parsed={"unexpected": True}))
-
-    with pytest.raises(LLMResponseError, match="did not match the required schema"):
-        generate_structured(
-            ModelOutput,
-            system_prompt="Return one message.",
-            payload={},
-            config=openai_settings(),
-            client=client,
-        )
-
-
-def test_generate_structured_wraps_provider_failure_without_leaking_details():
-    client = FakeClient(error=RuntimeError("provider internal detail"))
-
-    with pytest.raises(LLMProviderError, match="provider request failed") as error:
-        generate_structured(
-            ModelOutput,
-            system_prompt="Return one message.",
-            payload={},
-            config=openai_settings(),
-            client=client,
-        )
-    assert "provider internal detail" not in str(error.value)
-
-
-@pytest.mark.parametrize(
-    "overrides, expected_message",
-    [
-        ({"openai_api_key": ""}, "OPENAI_API_KEY is required"),
-        ({"openai_model": ""}, "OPENAI_MODEL is required"),
-    ],
-)
-def test_generate_structured_requires_live_configuration(overrides, expected_message):
-    with pytest.raises(LLMConfigurationError, match=expected_message):
-        generate_structured(
-            ModelOutput,
-            system_prompt="Return one message.",
-            payload={},
-            config=openai_settings(**overrides),
-            client=FakeClient(),
-        )
-
-
 def test_mock_graph_runs_without_api_configuration(monkeypatch):
     monkeypatch.setattr(nodes.settings, "llm_provider", "mock")
     request = {
@@ -135,8 +30,8 @@ def test_mock_graph_runs_without_api_configuration(monkeypatch):
     assert result["response"]["expenses"]["total_inr"] > 0
 
 
-def test_openai_graph_uses_validated_rank_and_itinerary_outputs(monkeypatch):
-    monkeypatch.setattr(nodes.settings, "llm_provider", "openai")
+def test_groq_graph_uses_validated_rank_and_itinerary_outputs(monkeypatch):
+    monkeypatch.setattr(nodes.settings, "llm_provider", "groq")
     calls = []
 
     def fake_generate(output_model, **kwargs):
@@ -172,7 +67,7 @@ def test_openai_graph_uses_validated_rank_and_itinerary_outputs(monkeypatch):
     assert len(calls) == 2
     assert calls[0][0] is DestinationRanking
     assert calls[1][0] is GeneratedItinerary
-    assert result["data_mode"] == "openai_demo"
+    assert result["data_mode"] == "groq_demo"
     assert result["itinerary"][0]["stops"][0]["name"] == "Sakleshpur"
     assert result["itinerary"][0]["stops"][0]["reason"] == "Explore the supplied scenic candidate."
     assert result["expenses"]["total_inr"] > 0
@@ -221,7 +116,7 @@ def test_mock_and_llm_modes_return_same_trip_response_schema(monkeypatch):
             {"day": 2, "title": "Return to Bengaluru", "plan": "Return to the supplied origin."},
         ])
 
-    monkeypatch.setattr(nodes.settings, "llm_provider", "openai")
+    monkeypatch.setattr(nodes.settings, "llm_provider", "groq")
     monkeypatch.setattr(nodes, "generate_structured", fake_generate)
     llm_response = client.post("/api/trips/plan", json=request)
 

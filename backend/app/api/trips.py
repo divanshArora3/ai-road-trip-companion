@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
 from app.schemas.trip import TripPlanRequest, TripPlanResponse
 from app.agents.graph import build_trip_graph
+from app.services.places import PlacesNoResultsError, PlacesProviderError, PlacesRateLimitError, PlacesTimeoutError
 
 router = APIRouter(prefix="/trips", tags=["trips"])
 
@@ -11,6 +12,14 @@ def plan_trip(request: TripPlanRequest):
         graph = build_trip_graph()
         result = graph.invoke({"request": request.model_dump(mode="json"), "issues": []})
         return TripPlanResponse(**result["response"])
+    except PlacesNoResultsError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PlacesRateLimitError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except PlacesTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+    except PlacesProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:

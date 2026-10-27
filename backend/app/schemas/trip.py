@@ -1,5 +1,7 @@
 from datetime import date
 from pydantic import BaseModel, Field, field_validator
+from app.services.places import PlaceResult
+from app.services.weather import WeatherResult
 
 
 class TripPlanRequest(BaseModel):
@@ -23,21 +25,22 @@ class TripPlanRequest(BaseModel):
 
 
 class ExpenseBreakdown(BaseModel):
-    fuel_inr: float
+    fuel_inr: float | None
     tolls_parking_inr: float
     accommodation_inr: float
     food_inr: float
     activities_inr: float
-    contingency_inr: float
-    total_inr: float
-    within_budget: bool
+    contingency_inr: float | None
+    total_inr: float | None
+    within_budget: bool | None
+    estimate_status: str = "illustrative_estimate"
 
 
 class ItineraryStop(BaseModel):
     name: str
     reason: str
-    estimated_drive_hours_from_previous: float
-    estimated_cost_inr: float
+    estimated_drive_hours_from_previous: float | None
+    estimated_cost_inr: float | None
     data_status: str = "illustrative_demo_data"
 
 
@@ -45,7 +48,7 @@ class ItineraryDay(BaseModel):
     day: int
     title: str
     stops: list[ItineraryStop]
-    estimated_driving_hours: float
+    estimated_driving_hours: float | None
 
 
 class TripPlanResponse(BaseModel):
@@ -58,4 +61,6 @@ class TripPlanResponse(BaseModel):
     expenses: ExpenseBreakdown
     itinerary: list[ItineraryDay]
     warnings: list[str]
+    destinations: list[PlaceResult]
+    weather: WeatherResult
     data_mode: str = "demo"

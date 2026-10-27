@@ -9,3 +9,4 @@ class TripState(TypedDict, total=False):
     issues: list[str]
     response: dict[str, Any]
     data_mode: str
+    weather: dict[str, Any]

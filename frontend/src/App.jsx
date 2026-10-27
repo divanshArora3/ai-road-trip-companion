@@ -58,7 +58,7 @@ export default function App() {
       <nav className="nav">
         <div className="brand-mark">R</div>
         <div className="brand">roadwise<span> / AI trip companion</span></div>
-        <div className="status"><i /> DEMO MODE</div>
+        <div className="status"><i /> {['google_places', 'openstreetmap'].includes(result?.data_mode) ? 'LIVE PLACE RESULTS' : 'PLANNING PREVIEW'}</div>
       </nav>
 
       <section className="hero">
@@ -117,7 +117,7 @@ export default function App() {
           <button className="primary-btn" disabled={loading}>
             {loading ? 'Building your plan…' : 'Generate trip plan'} <span>↗</span>
           </button>
-          <p className="form-footnote">Demo estimates only. Live routing and provider integrations are not enabled yet.</p>
+          <p className="form-footnote">Place and weather data appear only when their providers are enabled. Routing and cost figures remain estimates or unavailable.</p>
         </form>
 
         <section className="panel result-panel">
@@ -140,17 +140,39 @@ export default function App() {
 }
 
 function TripResult({ result }) {
-  const money = value => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(value)
+  const money = value => value == null ? 'Unavailable' : new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(value)
   return (
     <div className="trip-result">
       <p className="eyebrow">02 / YOUR DRAFT PLAN</p>
       <h2>{result.summary}</h2>
       <div className="budget-card">
         <div><span>Estimated total</span><strong>{money(result.expenses.total_inr)}</strong></div>
-        <span className={result.expenses.within_budget ? 'pill good' : 'pill bad'}>
-          {result.expenses.within_budget ? 'Within budget' : 'Over budget'}
+        <span className={result.expenses.within_budget == null ? 'pill' : result.expenses.within_budget ? 'pill good' : 'pill bad'}>
+          {result.expenses.within_budget == null ? 'Total unavailable' : result.expenses.within_budget ? 'Within budget' : 'Over budget'}
         </span>
       </div>
+      <p className="form-footnote">Cost figures are illustrative estimates and are not provider-verified.</p>
+      <h3 className="section-title">Places found</h3>
+      <div className="days">
+        {result.destinations.map(place => (
+          <article className="day-card" key={place.provider_id || place.name}>
+            <div className="day-content">
+              <h3>{place.name}</h3>
+              {place.primary_type && <p>{place.primary_type}</p>}
+              {place.address && <p>{place.address}</p>}
+              {place.rating != null && <p>Rating: {place.rating}/5 ({place.user_rating_count ?? 'count unavailable'} ratings)</p>}
+              {place.latitude != null && place.longitude != null && <p>Coordinates: {place.latitude}, {place.longitude}</p>}
+              {place.source_url && <a href={place.source_url} target="_blank" rel="noreferrer">View source: {place.provider === 'google_places' ? 'Google Maps' : place.provider === 'openstreetmap' ? 'OpenStreetMap' : place.provider}</a>}
+              {place.attributions?.map(item => <p key={item.provider}>{item.provider_uri ? <a href={item.provider_uri} target="_blank" rel="noreferrer">{item.provider}</a> : item.provider}</p>)}
+              <small>Retrieved {new Date(place.retrieved_at).toLocaleString()}</small>
+            </div>
+          </article>
+        ))}
+      </div>
+      <h3 className="section-title">Weather forecast</h3>
+      {result.weather.status === 'available'
+        ? <div className="warnings">{result.weather.daily.map(day => <p key={day.date}>{day.date}: {day.temperature_max_c == null ? 'Temperature unavailable' : String(day.temperature_max_c) + '°C max'}, {day.precipitation_probability_max == null ? 'rain probability unavailable' : String(day.precipitation_probability_max) + '% rain probability'}</p>)}<a href={result.weather.source_url} target="_blank" rel="noreferrer">Source: Open-Meteo</a>{result.weather.retrieved_at && <small>Retrieved {new Date(result.weather.retrieved_at).toLocaleString()}</small>}</div>
+        : <p>{result.weather.reason || 'Weather information unavailable.'}</p>}
       <div className="expense-list">
         {[
           ['Fuel', result.expenses.fuel_inr],
@@ -168,7 +190,7 @@ function TripResult({ result }) {
             <div className="day-number">D{String(day.day).padStart(2, '0')}</div>
             <div className="day-content">
               <h3>{day.title}</h3>
-              <p>Estimated driving: {day.estimated_driving_hours} hours</p>
+              <p>Estimated driving: {day.estimated_driving_hours == null ? 'Unavailable' : String(day.estimated_driving_hours) + ' hours'}</p>
               {day.stops.map((stop, i) => <div className="stop" key={i}><strong>{stop.name}</strong><span>{stop.reason}</span></div>)}
             </div>
           </article>
