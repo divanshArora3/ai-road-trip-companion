@@ -6,6 +6,7 @@ from app.agents import nodes
 from app.main import app
 from app.services.modifications import parse_modification
 from app.services.places import PlaceResult
+from app.services.trip_store import get_trip_revisions
 
 
 client = TestClient(app)
@@ -48,6 +49,12 @@ def test_budget_change_updates_snapshot_and_only_recalculates_budget(monkeypatch
     assert reloaded.status_code == 200
     assert reloaded.json()["budget_inr"] == 15000
     assert reloaded.json()["expenses"] == result["trip"]["expenses"]
+    revision_response = client.get(f"/api/trips/{current['trip_id']}/revisions")
+    assert revision_response.status_code == 200
+    revisions = revision_response.json()
+    assert len(revisions) == 1
+    assert revisions[0]["previous_plan"]["budget_inr"] == current["budget_inr"]
+    assert revisions[0]["changes"] == result["changes"]
 
 
 def test_budget_overrun_recalculation_reports_activity_revision_and_itinerary_refresh(monkeypatch):
@@ -105,6 +112,7 @@ def test_destination_replacement_uses_a_new_provider_result(monkeypatch):
     assert result["trip"]["destinations"][1]["name"] == "Coorg Hills"
     assert "destination_research" in result["recalculated_steps"]
     assert "route_planning" in result["recalculated_steps"]
+    assert client.get(f"/api/trips/{current['trip_id']}").json()["destinations"][1]["name"] == "Coorg Hills"
 
 
 def test_rain_alternative_updates_day_two_without_claiming_a_venue(monkeypatch):

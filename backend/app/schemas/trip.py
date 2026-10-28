@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -141,3 +141,12 @@ class TripModificationResult(BaseModel):
     trip: TripPlanResponse | None = None
     changes: list[str] = Field(default_factory=list)
     recalculated_steps: list[str] = Field(default_factory=list)
+
+
+class PlanRevisionRecord(BaseModel):
+    revision_number: int
+    schema_version: int
+    previous_plan: dict[str, Any]
+    changes: list[str]
+    verification_result: dict[str, Any]
+    created_at: datetime | None = None

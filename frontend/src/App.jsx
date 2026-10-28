@@ -253,6 +253,21 @@ export default function App() {
 }
 
 function TripResult({ result, modificationText, setModificationText, modificationNotice, onModify, modifying }) {
+  const [latestRevision, setLatestRevision] = useState(null)
+  const [revisionError, setRevisionError] = useState('')
+  useEffect(() => {
+    let cancelled = false
+    setLatestRevision(null)
+    setRevisionError('')
+    fetch(`http://127.0.0.1:8000/api/trips/${encodeURIComponent(result.trip_id)}/revisions`)
+      .then(async response => {
+        if (!response.ok) throw new Error('Revision history is unavailable.')
+        return response.json()
+      })
+      .then(revisions => { if (!cancelled) setLatestRevision(revisions.at(-1) || null) })
+      .catch(error => { if (!cancelled) setRevisionError(error.message) })
+    return () => { cancelled = true }
+  }, [result.trip_id, result.modification_summary?.text, result.summary])
   const money = value => value == null ? 'Unavailable' : new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(value)
   return (
     <div className="trip-result">
@@ -267,6 +282,16 @@ function TripResult({ result, modificationText, setModificationText, modificatio
       </div>
       <p className="form-footnote">Budget limit: {money(result.budget_inr)} · {result.expenses.currency}</p>
       <p className="form-footnote">Cost lines identify provider, user, or estimate inputs. Shared vehicle and room costs are counted once.</p>
+      {(latestRevision || revisionError) && <section className="warnings revision-compare">
+        <h3>Latest saved revision comparison</h3>
+        {revisionError && <p>{revisionError}</p>}
+        {latestRevision && <>
+          <p>Revision {latestRevision.revision_number} · saved {latestRevision.created_at ? new Date(latestRevision.created_at).toLocaleString() : 'timestamp unavailable'}</p>
+          <p><strong>Budget:</strong> {money(latestRevision.previous_plan?.budget_inr)} → {money(result.budget_inr)} · <strong>Destinations:</strong> {(latestRevision.previous_plan?.destinations || []).map(place => place.name).join(', ') || 'none'} → {result.destinations.map(place => place.name).join(', ') || 'none'}</p>
+          <p><strong>Changes:</strong> {(latestRevision.changes || []).join(' ') || 'No change details recorded.'}</p>
+          <p><strong>Current verification:</strong> {result.validation.status} · <strong>Prior verification:</strong> {latestRevision.verification_result?.status || 'status unavailable'}</p>
+        </>}
+      </section>}
       <h3 className="section-title">Places found</h3>
       <div className="days">
         {result.destinations.map(place => (

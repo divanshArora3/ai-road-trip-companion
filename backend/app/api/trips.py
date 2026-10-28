@@ -1,9 +1,10 @@
 from fastapi import APIRouter, HTTPException
-from app.schemas.trip import TripPlanRequest, TripPlanResponse, TripModificationRequest, TripModificationResult
+from sqlalchemy.exc import SQLAlchemyError
+from app.schemas.trip import TripPlanRequest, TripPlanResponse, TripModificationRequest, TripModificationResult, PlanRevisionRecord
 from app.agents.graph import build_trip_graph, build_trip_modification_graph
 from app.services.modifications import parse_modification
 from app.services.places import PlacesNoResultsError, PlacesProviderError, PlacesRateLimitError, PlacesTimeoutError
-from app.services.trip_store import get_trip, save_trip
+from app.services.trip_store import get_trip, get_trip_revisions, save_trip
 
 router = APIRouter(prefix="/trips", tags=["trips"])
 
@@ -17,6 +18,8 @@ def plan_trip(request: TripPlanRequest):
         result = graph.invoke({"request": request_data, "issues": []}, config={"recursion_limit": 20})
         stored = save_trip(result["response"])
         return TripPlanResponse(**stored)
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="Trip database unavailable; plan was not saved.") from exc
     except PlacesNoResultsError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PlacesRateLimitError as exc:
@@ -34,7 +37,10 @@ def plan_trip(request: TripPlanRequest):
 
 @router.post("/modify", response_model=TripModificationResult)
 def modify_trip(request: TripModificationRequest):
-    saved_plan = get_trip(request.trip_id)
+    try:
+        saved_plan = get_trip(request.trip_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="Trip database unavailable; saved plan could not be loaded.") from exc
     if saved_plan is None:
         raise HTTPException(status_code=404, detail="Saved trip not found. Create a trip plan before modifying it.")
     current_trip = TripPlanResponse.model_validate(saved_plan)
@@ -124,7 +130,10 @@ def modify_trip(request: TripModificationRequest):
             clarification_required=True,
             clarification_question=f"I couldn't find a different researched option to replace {old_destination['name']}. Name a replacement or broaden the search area.",
         )
-    stored = save_trip(result, trip_id=request.trip_id)
+    try:
+        stored = save_trip(result, trip_id=request.trip_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="Trip database unavailable; changes were not saved.") from exc
     trip = TripPlanResponse(**stored)
     return TripModificationResult(
         clarification_required=False,
@@ -136,7 +145,21 @@ def modify_trip(request: TripModificationRequest):
 
 @router.get("/{trip_id}", response_model=TripPlanResponse)
 def get_saved_trip(trip_id: str):
-    saved_plan = get_trip(trip_id)
+    try:
+        saved_plan = get_trip(trip_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="Trip database unavailable.") from exc
     if saved_plan is None:
         raise HTTPException(status_code=404, detail="Saved trip not found.")
     return TripPlanResponse.model_validate(saved_plan)
+
+
+@router.get("/{trip_id}/revisions", response_model=list[PlanRevisionRecord])
+def get_saved_trip_revisions(trip_id: str):
+    try:
+        revisions = get_trip_revisions(trip_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="Trip database unavailable.") from exc
+    if revisions is None:
+        raise HTTPException(status_code=404, detail="Saved trip not found.")
+    return revisions

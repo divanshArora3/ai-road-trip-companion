@@ -1,11 +1,16 @@
 import pytest
 
 from app.config import settings
+from app.db import Base, get_engine
+from app import models  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
 def use_offline_providers(monkeypatch, tmp_path):
-    monkeypatch.setenv("TRIP_STORE_PATH", str(tmp_path / "trips.sqlite3"))
+    database_url = f"sqlite:///{tmp_path / 'trips.sqlite3'}"
+    monkeypatch.setattr(settings, "database_url", database_url)
+    get_engine.cache_clear()
+    Base.metadata.create_all(get_engine())
     monkeypatch.setattr(settings, "llm_provider", "mock")
     monkeypatch.setattr(settings, "places_provider", "mock")
     monkeypatch.setattr(settings, "weather_provider", "none")

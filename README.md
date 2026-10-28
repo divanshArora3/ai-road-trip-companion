@@ -39,7 +39,7 @@ Retry limits are fixed: at most two revisions total, one route retry, one estima
 
 ## Refine an existing trip
 
-Plans are saved in a local SQLite database (`backend/data/trips.sqlite3` by default) and returned with a stable `trip_id`. `GET /api/trips/{trip_id}` reloads the saved plan. The frontend remembers the current ID and restores the plan after a refresh. Its **Refine this trip** form sends only that ID and the requested change text to `POST /api/trips/modify`; the backend loads the saved plan, converts the text into a Pydantic-validated modification, and updates the same database row after successful recalculation. It preserves unchanged constraints, returns a clarification question without changing the saved plan when the edit is ambiguous or contradictory, and includes the applied changes and recalculated nodes in the result. Set `TRIP_STORE_PATH` to use a different SQLite file.
+Plans are saved in a SQLAlchemy database and returned with a stable `trip_id`. Local development defaults to SQLite at `backend/data/roadwise.sqlite3`; PostgreSQL can be selected with `DATABASE_URL`. `GET /api/trips/{trip_id}` reloads a saved plan. The frontend remembers the current ID and restores the plan after a refresh. Its **Refine this trip** form sends only that ID and the requested change text to `POST /api/trips/modify`; the backend loads the saved plan, converts the text into a Pydantic-validated modification, and updates the same trip row after successful recalculation. Each update preserves the previous complete plan, applied changes, and verifier result in `plan_revisions`; retrieve this history with `GET /api/trips/{trip_id}/revisions` to compare prior and current plans. Related destinations, itinerary days, and budget items are stored in normalized tables in the same transaction as the plan snapshot. Ambiguous or contradictory edits return a clarification without modifying the saved plan. Authentication is not currently implemented, so trip IDs are not an ownership boundary; add authenticated ownership before exposing the API to multiple users.
 
 Budget edits rerun only deterministic budget calculation and verification unless the new limit triggers an estimate-only activity-cost revision, in which case the itinerary is refreshed too. Driving-limit edits rerun routing, budget, itinerary, and verification. Destination or interest edits rerun research, routing, weather, budget, itinerary, and verification. A weather contingency refreshes weather and the itinerary for the named day; when no forecast or indoor venue is verified, the plan says so and gives only a general sheltered-activity suggestion. No booking or other external action is performed.
 
@@ -55,9 +55,14 @@ python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env
+alembic upgrade head
 uvicorn app.main:app --reload
 ```
 Open `http://127.0.0.1:8000/docs`.
+
+### Database configuration
+
+`DATABASE_URL` selects the SQLAlchemy database. The default in `backend/app/config.py` is a local SQLite file, so no database server is required for local use. The checked-in `backend/.env.example` uses a relative SQLite URL; from `backend/`, run `alembic upgrade head` before starting the API. For PostgreSQL, create an empty database and set, for example, `DATABASE_URL=postgresql+psycopg://roadwise:password@localhost:5432/roadwise` in `backend/.env`, then run `alembic upgrade head`. Keep credentials in the backend environment and out of source control. Alembic migrations are versioned under `backend/migrations/`; use `alembic current` to inspect the applied revision and `alembic upgrade head` after pulling schema changes.
 
 ## Run the frontend
 In a second terminal:
@@ -113,6 +118,7 @@ After installing backend requirements, set `LLM_PROVIDER=groq` and `GROQ_API_KEY
 ## API
 - `GET /api/health`
 - `GET /api/trips/{trip_id}`
+- `GET /api/trips/{trip_id}/revisions` (saved prior plans and verification results for comparison)
 - `POST /api/trips/plan`
 - `POST /api/trips/modify`
 
@@ -151,7 +157,7 @@ frontend/src/
 
 ## Next milestones
 1. Add map visualization and user control over researched route stops.
-2. Add PostgreSQL persistence for saved trips and agent runs.
+2. Add authenticated trip ownership and sharing.
 3. Add replanning from user follow-up messages.
 4. Add workflow evaluation, observability, and deployment.
 

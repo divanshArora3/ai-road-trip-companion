@@ -1,4 +1,8 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pathlib import Path
+
+
+_default_database = Path(__file__).resolve().parents[1] / "data" / "roadwise.sqlite3"
 
 
 class Settings(BaseSettings):
@@ -14,6 +18,7 @@ class Settings(BaseSettings):
     open_meteo_api_key: str = ""
     open_meteo_endpoint: str = "https://api.open-meteo.com/v1/forecast"
     frontend_origin: str = "http://localhost:5173"
+    database_url: str = f"sqlite:///{_default_database}"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

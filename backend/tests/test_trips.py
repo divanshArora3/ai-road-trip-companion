@@ -3,6 +3,10 @@ from datetime import date, timedelta
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.db import get_engine
+from app.models import BudgetItem, Destination, ItineraryDay, Trip
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 
 client = TestClient(app)
@@ -38,6 +42,18 @@ def test_plan_trip_returns_demo_plan_with_expected_contract():
     saved = client.get(f"/api/trips/{plan['trip_id']}")
     assert saved.status_code == 200
     assert saved.json()["trip_id"] == plan["trip_id"]
+
+
+def test_successful_plan_is_persisted_as_normalized_trip_entities():
+    response = client.post("/api/trips/plan", json=valid_request())
+    assert response.status_code == 200, response.text
+    trip_id = response.json()["trip_id"]
+
+    with Session(get_engine()) as session:
+        assert session.get(Trip, trip_id) is not None
+        assert session.scalar(select(func.count()).select_from(Destination).where(Destination.trip_id == trip_id)) == len(response.json()["destinations"])
+        assert session.scalar(select(func.count()).select_from(ItineraryDay).where(ItineraryDay.trip_id == trip_id)) == len(response.json()["itinerary"])
+        assert session.scalar(select(func.count()).select_from(BudgetItem).where(BudgetItem.trip_id == trip_id)) == len(response.json()["expenses"]["categories"])
 
 
 def test_plan_trip_reports_past_date_as_warning_and_still_returns_plan():
