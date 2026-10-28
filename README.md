@@ -55,6 +55,10 @@ Route planning is disabled by default (`ROUTE_PROVIDER=none`) so a fresh checkou
 
 The response exposes each leg's distance in meters and duration in seconds, plus source provider, API documentation link, and retrieval time. Legs are grouped into driving days under `max_driving_hours_per_day`; legs or routes that exceed the limit or requested trip length are marked infeasible with an explanation. Suggested rest breaks are displayed separately from provider driving time. Activity duration is explicitly not estimated. Geoapify accepts a general traffic model but not the selected travel date/time, so date-specific traffic is marked unavailable.
 
+### Budget assumptions
+
+The budget service performs all arithmetic in deterministic backend code. The form accepts mileage and fuel price, room count and nightly room rate, toll/parking allowance per day, food and activity allowances per person per day, and a contingency percentage. The API also accepts a fixed `contingency_amount_inr` instead of a percentage. When `rooms` is omitted, the service assumes two travelers per room (rounded up). Accommodation uses `duration_days - 1` nights. Fuel, tolls/parking, and room costs are shared trip costs and are counted once; food and activity allowances scale by traveler count. Each category identifies its source (`provider`, `user_input`, or `estimate`) and shows its calculation assumptions. No toll, lodging, meal, or attraction price provider is currently connected, so those values are estimates unless entered by the user. If route distance is unavailable, fuel and the complete total, per-person cost, and remaining budget are reported unavailable rather than treated as confirmed. `within_budget` is only calculated for a complete total.
+
 Geoapify Routing currently uses a free plan with 3,000 credits per day. Each waypoint pair costs one credit, longer routes may cost more, and stop optimization can add matrix-calculation credits. The plan permits up to five requests per second and requires Geoapify and data-source attribution. See the [Routing API documentation](https://apidocs.geoapify.com/docs/routing/) and [pricing](https://www.geoapify.com/pricing/).
 
 #### Test routing with a configured provider
@@ -91,7 +95,13 @@ Example request:
   "interests": ["scenic drives", "photography", "food"],
   "max_driving_hours_per_day": 5,
   "vehicle_mileage_kmpl": 15,
-  "fuel_price_inr_per_litre": 105
+  "fuel_price_inr_per_litre": 105,
+  "rooms": 1,
+  "accommodation_rate_inr_per_room_per_night": 1800,
+  "tolls_parking_inr_per_day": 250,
+  "food_allowance_inr_per_person_per_day": 650,
+  "activities_allowance_inr_per_person_per_day": 400,
+  "contingency_percent": 10
 }
 ```
 

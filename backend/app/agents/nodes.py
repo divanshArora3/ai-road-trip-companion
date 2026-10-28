@@ -173,8 +173,18 @@ def calculate_budget(state: dict) -> dict:
         fuel_price_inr_per_litre=req["fuel_price_inr_per_litre"],
         travelers=req["travelers"],
         duration_days=req["duration_days"],
+        rooms=req.get("rooms"),
+        accommodation_rate_inr_per_room_per_night=req.get("accommodation_rate_inr_per_room_per_night", 1800),
+        tolls_parking_inr_per_day=req.get("tolls_parking_inr_per_day", 250),
+        food_allowance_inr_per_person_per_day=req.get("food_allowance_inr_per_person_per_day", 650),
+        activities_allowance_inr_per_person_per_day=req.get("activities_allowance_inr_per_person_per_day", 400),
+        contingency_percent=req.get("contingency_percent", 10),
+        contingency_amount_inr=req.get("contingency_amount_inr"),
+        provided_inputs=set(req.get("_provided_fields", [])),
+        route_source=(state.get("route", {}).get("provider") if state.get("route", {}).get("status") == "available" else None),
     )
     raw["within_budget"] = raw["total_inr"] <= req["budget_inr"] if raw["total_inr"] is not None else None
+    raw["remaining_budget_inr"] = round(req["budget_inr"] - raw["total_inr"], 2) if raw["total_inr"] is not None else None
     return {"expenses": raw}
 
 

@@ -1,5 +1,5 @@
 from datetime import date
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from app.services.places import PlaceResult
 from app.services.routes import RoutePlan, RouteLeg
 from app.services.weather import WeatherResult
@@ -17,6 +17,19 @@ class TripPlanRequest(BaseModel):
     max_driving_hours_per_day: float = Field(gt=0, le=12)
     vehicle_mileage_kmpl: float = Field(default=15, gt=1, le=100)
     fuel_price_inr_per_litre: float = Field(default=105, gt=0, le=1000)
+    rooms: int | None = Field(default=None, ge=1, le=20)
+    accommodation_rate_inr_per_room_per_night: float = Field(default=1800, ge=0, le=1_000_000)
+    tolls_parking_inr_per_day: float = Field(default=250, ge=0, le=100_000)
+    food_allowance_inr_per_person_per_day: float = Field(default=650, ge=0, le=100_000)
+    activities_allowance_inr_per_person_per_day: float = Field(default=400, ge=0, le=100_000)
+    contingency_percent: float = Field(default=10, ge=0, le=100)
+    contingency_amount_inr: float | None = Field(default=None, ge=0, le=10_000_000)
+
+    @model_validator(mode="after")
+    def validate_contingency(self):
+        if self.contingency_amount_inr is not None and "contingency_percent" in self.model_fields_set:
+            raise ValueError("Set either contingency_percent or contingency_amount_inr, not both.")
+        return self
 
     @field_validator("interests")
     @classmethod
@@ -45,8 +58,13 @@ class ExpenseBreakdown(BaseModel):
     activities_inr: float
     contingency_inr: float | None
     total_inr: float | None
+    per_person_inr: float | None = None
+    remaining_budget_inr: float | None = None
     within_budget: bool | None
     estimate_status: str = "illustrative_estimate"
+    categories: dict[str, dict]
+    currency: str = "INR"
+    assumptions: list[str] = Field(default_factory=list)
 
 
 class ItineraryStop(BaseModel):

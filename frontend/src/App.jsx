@@ -14,7 +14,13 @@ export default function App() {
     interests: 'scenic drives, mountains, photography, food',
     max_driving_hours_per_day: 5,
     vehicle_mileage_kmpl: 15,
-    fuel_price_inr_per_litre: 105
+    fuel_price_inr_per_litre: 105,
+    rooms: 1,
+    accommodation_rate_inr_per_room_per_night: 1800,
+    tolls_parking_inr_per_day: 250,
+    food_allowance_inr_per_person_per_day: 650,
+    activities_allowance_inr_per_person_per_day: 400,
+    contingency_percent: 10
   })
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
@@ -37,6 +43,12 @@ export default function App() {
       max_driving_hours_per_day: Number(form.max_driving_hours_per_day),
       vehicle_mileage_kmpl: Number(form.vehicle_mileage_kmpl),
       fuel_price_inr_per_litre: Number(form.fuel_price_inr_per_litre),
+      rooms: Number(form.rooms),
+      accommodation_rate_inr_per_room_per_night: Number(form.accommodation_rate_inr_per_room_per_night),
+      tolls_parking_inr_per_day: Number(form.tolls_parking_inr_per_day),
+      food_allowance_inr_per_person_per_day: Number(form.food_allowance_inr_per_person_per_day),
+      activities_allowance_inr_per_person_per_day: Number(form.activities_allowance_inr_per_person_per_day),
+      contingency_percent: Number(form.contingency_percent),
       interests: form.interests.split(',').map(s => s.trim()).filter(Boolean),
       end_location: form.end_location.trim() || null,
       mandatory_stops: form.mandatory_stops.split(',').map(s => s.trim()).filter(Boolean)
@@ -127,6 +139,32 @@ export default function App() {
             <input type="number" min="1" value={form.fuel_price_inr_per_litre} onChange={e => update('fuel_price_inr_per_litre', e.target.value)} required />
           </label>
 
+          <h3 className="section-title">Budget assumptions</h3>
+          <div className="two-col">
+            <label>Rooms
+              <input type="number" min="1" max="20" value={form.rooms} onChange={e => update('rooms', e.target.value)} required />
+            </label>
+            <label>Room rate (₹ / room / night)
+              <input type="number" min="0" value={form.accommodation_rate_inr_per_room_per_night} onChange={e => update('accommodation_rate_inr_per_room_per_night', e.target.value)} required />
+            </label>
+          </div>
+          <div className="two-col">
+            <label>Tolls & parking (₹ / day)
+              <input type="number" min="0" value={form.tolls_parking_inr_per_day} onChange={e => update('tolls_parking_inr_per_day', e.target.value)} required />
+            </label>
+            <label>Food allowance (₹ / person / day)
+              <input type="number" min="0" value={form.food_allowance_inr_per_person_per_day} onChange={e => update('food_allowance_inr_per_person_per_day', e.target.value)} required />
+            </label>
+          </div>
+          <div className="two-col">
+            <label>Activities allowance (₹ / person / day)
+              <input type="number" min="0" value={form.activities_allowance_inr_per_person_per_day} onChange={e => update('activities_allowance_inr_per_person_per_day', e.target.value)} required />
+            </label>
+            <label>Contingency (%)
+              <input type="number" min="0" max="100" value={form.contingency_percent} onChange={e => update('contingency_percent', e.target.value)} required />
+            </label>
+          </div>
+
           <button className="primary-btn" disabled={loading}>
             {loading ? 'Building your plan…' : 'Generate trip plan'} <span>↗</span>
           </button>
@@ -164,7 +202,8 @@ function TripResult({ result }) {
           {result.expenses.within_budget == null ? 'Total unavailable' : result.expenses.within_budget ? 'Within budget' : 'Over budget'}
         </span>
       </div>
-      <p className="form-footnote">Cost figures are illustrative estimates and are not provider-verified.</p>
+      <p className="form-footnote">Budget limit: {money(result.budget_inr)} · {result.expenses.currency}</p>
+      <p className="form-footnote">Cost lines identify provider, user, or estimate inputs. Shared vehicle and room costs are counted once.</p>
       <h3 className="section-title">Places found</h3>
       <div className="days">
         {result.destinations.map(place => (
@@ -198,16 +237,12 @@ function TripResult({ result }) {
             {result.route.attributions?.map(item => <p key={item}><a href={item.includes('Geoapify') ? 'https://www.geoapify.com/' : 'https://www.openstreetmap.org/copyright'} target="_blank" rel="noreferrer">{item}</a></p>)}
           </div>
         : <p>{result.route?.reason || 'Road route unavailable.'}</p>}
+      <h3 className="section-title">Budget breakdown · {result.expenses.per_person_inr == null ? 'per-person total unavailable' : money(result.expenses.per_person_inr) + ' per person'}</h3>
       <div className="expense-list">
-        {[
-          ['Fuel', result.expenses.fuel_inr],
-          ['Tolls & parking', result.expenses.tolls_parking_inr],
-          ['Accommodation', result.expenses.accommodation_inr],
-          ['Food', result.expenses.food_inr],
-          ['Activities', result.expenses.activities_inr],
-          ['Contingency', result.expenses.contingency_inr]
-        ].map(([name, value]) => <div key={name}><span>{name}</span><strong>{money(value)}</strong></div>)}
+        {Object.entries(result.expenses.categories || {}).map(([key, item]) => <div key={key} className="expense-category"><span><strong>{key.replaceAll('_', ' ')}</strong><small>{item.source} · {item.assumptions}</small></span><strong>{money(item.amount_inr)}</strong></div>)}
+        <div><span><strong>Total · {result.expenses.estimate_status.replaceAll('_', ' ')}</strong><small>{result.expenses.remaining_budget_inr == null ? 'Remaining budget unavailable until route distance is known.' : (result.expenses.within_budget ? 'Remaining budget: ' : 'Budget exceeded by: ') + money(Math.abs(result.expenses.remaining_budget_inr))}</small></span><strong>{money(result.expenses.total_inr)}</strong></div>
       </div>
+      {result.expenses.assumptions?.map((assumption, index) => <p className="form-footnote" key={index}>{assumption}</p>)}
       <h3 className="section-title">Day-by-day itinerary</h3>
       <div className="days">
         {result.itinerary.map(day => (
