@@ -71,6 +71,32 @@ def test_groq_graph_uses_validated_rank_and_itinerary_outputs(monkeypatch):
     assert result["itinerary"][0]["stops"][0]["name"] == "Sakleshpur"
     assert result["itinerary"][0]["stops"][0]["reason"] == "Explore the supplied scenic candidate."
     assert result["expenses"]["total_inr"] > 0
+    assert result["validation"]["call_counts"]["model_calls"] == 2
+
+
+def test_model_failure_falls_back_to_deterministic_plan_with_advisory(monkeypatch):
+    monkeypatch.setattr(nodes.settings, "llm_provider", "groq")
+
+    def failed_call(*args, **kwargs):
+        raise TimeoutError("simulated model timeout")
+
+    monkeypatch.setattr(nodes, "generate_structured", failed_call)
+    response = build_trip_graph().invoke({"request": {
+        "origin": "Bengaluru",
+        "start_date": (date.today() + timedelta(days=10)).isoformat(),
+        "duration_days": 2,
+        "travelers": 2,
+        "budget_inr": 50000,
+        "interests": ["food"],
+        "max_driving_hours_per_day": 6,
+        "vehicle_mileage_kmpl": 15,
+        "fuel_price_inr_per_litre": 100,
+    }, "issues": []})["response"]
+
+    assert response["data_mode"] == "demo"
+    assert len(response["itinerary"]) == 2
+    assert response["validation"]["call_counts"]["model_calls"] <= 3
+    assert any("model failed" in warning.lower() for warning in response["warnings"])
 
 
 def test_plan_api_returns_mock_response_without_model_key(monkeypatch):

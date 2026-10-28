@@ -12,7 +12,7 @@ def plan_trip(request: TripPlanRequest):
         graph = build_trip_graph()
         request_data = request.model_dump(mode="json")
         request_data["_provided_fields"] = sorted(request.model_fields_set)
-        result = graph.invoke({"request": request_data, "issues": []})
+        result = graph.invoke({"request": request_data, "issues": []}, config={"recursion_limit": 20})
         return TripPlanResponse(**result["response"])
     except PlacesNoResultsError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

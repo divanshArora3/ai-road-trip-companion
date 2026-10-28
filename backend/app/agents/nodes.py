@@ -7,6 +7,7 @@ from app.agents.llm import (
     LLMResponseError,
     generate_structured,
 )
+from app.agents.state import TripState, TripUpdate, ConstraintFinding, PlanValidation
 from app.services.budget import estimate_budget
 from app.services.places import PlacesNoResultsError, get_places_provider, place_queries
 from app.services.weather import WeatherProviderError, get_weather_provider, unavailable_weather
@@ -17,6 +18,11 @@ from app.services.routes import (
     get_route_provider,
     unavailable_route,
 )
+
+
+MAX_REVISIONS = 2
+MAX_MODEL_CALLS = 3
+MAX_PROVIDER_OPERATIONS = 5
 
 
 class RankedDestination(BaseModel):
@@ -39,35 +45,68 @@ class GeneratedItinerary(BaseModel):
     days: list[GeneratedDay]
 
 
-def validate_request(state: dict) -> dict:
+def validate_request(state: TripState) -> TripUpdate:
     req = state["request"]
     issues = list(state.get("issues", []))
+    hard_requirements = [
+        f"Start date: {req['start_date']}",
+        f"Trip duration: {req['duration_days']} day(s)",
+        f"Maximum driving: {req['max_driving_hours_per_day']} hours/day",
+        f"Budget ceiling: ₹{req['budget_inr']}",
+        f"Mandatory stops: {', '.join(req.get('mandatory_stops', [])) or 'none'}",
+    ]
     start_date = req["start_date"]
     if isinstance(start_date, str):
         start_date = date.fromisoformat(start_date)
     if start_date < date.today():
         issues.append("The selected start date is in the past.")
-    return {"issues": issues}
+    return {
+        "issues": issues,
+        "hard_requirements": hard_requirements,
+        "preferences": list(req.get("interests", [])),
+        "call_counts": {"provider_operations": 0, "model_calls": 0, "route_plans": 0},
+        "revision_count": 0,
+        "route_revision_count": 0,
+        "budget_revision_count": 0,
+        "itinerary_revision_count": 0,
+        "route_revision_mode": "normal",
+        "revision_history": [],
+        "failure_messages": [],
+    }
 
 
-def research_destinations(state: dict) -> dict:
+def research_destinations(state: TripState) -> TripUpdate:
     req = state["request"]
-    places_provider = get_places_provider(
-        settings.places_provider.strip().lower(),
-        settings.google_places_api_key,
-        settings.geoapify_api_key,
-    )
-    places = places_provider.search(place_queries(req["origin"], req["interests"]), max_results=10)
-    if not places:
-        raise PlacesNoResultsError("No matching places were returned by the configured provider.")
+    counts = dict(state.get("call_counts", {}))
+    failures = list(state.get("failure_messages", []))
+    if counts.get("provider_operations", 0) >= MAX_PROVIDER_OPERATIONS:
+        reason = "Provider-operation limit reached before destination research."
+        return {"destinations": [], "data_mode": "unavailable", "failure_messages": [*failures, reason], "call_counts": counts}
+    counts["provider_operations"] = counts.get("provider_operations", 0) + 1
+    try:
+        places_provider = get_places_provider(
+            settings.places_provider.strip().lower(),
+            settings.google_places_api_key,
+            settings.geoapify_api_key,
+        )
+        places = places_provider.search(place_queries(req["origin"], req["interests"]), max_results=10)
+        if not places:
+            raise PlacesNoResultsError("No matching places were returned by the configured provider.")
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, PlacesNoResultsError) else "Destination provider failed; no live destination facts are available."
+        return {"destinations": [], "data_mode": "unavailable", "failure_messages": [*failures, reason], "call_counts": counts}
     destinations = [place.model_dump(mode="json") for place in places]
     # Keep live provider results grounded, linked, and out of model-generated claims.
     if places_provider.provider_name in ("google_places", "openstreetmap", "geoapify"):
-        return {"destinations": destinations, "data_mode": places_provider.provider_name}
+        return {"destinations": destinations, "data_mode": places_provider.provider_name, "call_counts": counts}
 
     provider = settings.llm_provider.strip().lower()
     if provider == "groq":
-        ranking = generate_structured(
+        if counts.get("model_calls", 0) >= MAX_MODEL_CALLS:
+            return {"destinations": destinations, "data_mode": "demo", "failure_messages": [*failures, "Model-call limit reached; retained provider candidate order."], "call_counts": counts}
+        counts["model_calls"] = counts.get("model_calls", 0) + 1
+        try:
+            ranking = generate_structured(
             DestinationRanking,
             system_prompt=(
                 "Rank only the supplied destination candidates for this road trip. "
@@ -78,11 +117,13 @@ def research_destinations(state: dict) -> dict:
                 "trip": _json_trip_request(req),
                 "candidate_destinations": destinations,
             },
-        )
+            )
+        except Exception:
+            return {"destinations": destinations, "data_mode": "demo", "failure_messages": [*failures, "Destination ranking model failed; retained provider candidate order."], "call_counts": counts}
         by_name = {candidate["name"]: candidate for candidate in destinations}
         ranked_names = [candidate.name for candidate in ranking.ranked_destinations]
         if len(ranked_names) != len(by_name) or set(ranked_names) != set(by_name):
-            raise LLMResponseError("Destination ranking did not match the supplied candidates.")
+            return {"destinations": destinations, "data_mode": "demo", "failure_messages": [*failures, "Destination ranking was invalid; retained provider candidate order."], "call_counts": counts}
         ranked = [
             {
                 **by_name[candidate.name],
@@ -91,15 +132,20 @@ def research_destinations(state: dict) -> dict:
             }
             for candidate in ranking.ranked_destinations
         ]
-        return {"destinations": ranked, "data_mode": f"{provider}_demo"}
+        return {"destinations": ranked, "data_mode": f"{provider}_demo", "call_counts": counts}
     if provider != "mock":
-        raise LLMConfigurationError("LLM_PROVIDER must be 'mock' or 'groq'.")
+        return {"destinations": destinations, "data_mode": "demo", "failure_messages": [*failures, "Unsupported LLM provider; retained deterministic destination order."], "call_counts": counts}
 
-    return {"destinations": destinations, "data_mode": "demo"}
+    return {"destinations": destinations, "data_mode": "demo", "call_counts": counts}
 
 
-def fetch_weather(state: dict) -> dict:
+def fetch_weather(state: TripState) -> TripUpdate:
     provider_name = settings.weather_provider.strip().lower()
+    counts = dict(state.get("call_counts", {}))
+    if provider_name != "none" and counts.get("provider_operations", 0) >= MAX_PROVIDER_OPERATIONS:
+        return {"weather": unavailable_weather("Provider-operation limit reached before weather lookup.").model_dump(mode="json"), "call_counts": counts}
+    if provider_name != "none":
+        counts["provider_operations"] = counts.get("provider_operations", 0) + 1
     try:
         weather_provider = get_weather_provider(
             provider_name,
@@ -107,13 +153,15 @@ def fetch_weather(state: dict) -> dict:
             api_key=settings.open_meteo_api_key,
         )
     except WeatherProviderError as exc:
-        return {"weather": unavailable_weather(str(exc)).model_dump(mode="json")}
+        return {"weather": unavailable_weather(str(exc)).model_dump(mode="json"), "call_counts": counts}
     if weather_provider is None:
-        return {"weather": unavailable_weather().model_dump(mode="json")}
+        return {"weather": unavailable_weather().model_dump(mode="json"), "call_counts": counts}
+    if not state.get("destinations"):
+        return {"weather": unavailable_weather("Weather is unavailable because destination research returned no locations.").model_dump(mode="json"), "call_counts": counts}
     destination = state["destinations"][0]
     latitude, longitude = destination.get("latitude"), destination.get("longitude")
     if latitude is None or longitude is None:
-        return {"weather": unavailable_weather("Weather is unavailable because the selected place has no provider coordinates.").model_dump(mode="json")}
+        return {"weather": unavailable_weather("Weather is unavailable because the selected place has no provider coordinates.").model_dump(mode="json"), "call_counts": counts}
     start_date = state["request"]["start_date"]
     if isinstance(start_date, str):
         start_date = date.fromisoformat(start_date)
@@ -125,12 +173,24 @@ def fetch_weather(state: dict) -> dict:
             duration_days=state["request"]["duration_days"],
         )
     except Exception as exc:
-        result = unavailable_weather(str(exc))
-    return {"weather": result.model_dump(mode="json")}
+        result = unavailable_weather("Weather provider failed; forecast is unavailable.")
+    return {"weather": result.model_dump(mode="json"), "call_counts": counts}
 
 
-def plan_route(state: dict) -> dict:
+def plan_route(state: TripState) -> TripUpdate:
     req = state["request"]
+    counts = dict(state.get("call_counts", {}))
+    if settings.route_provider.strip().lower() != "none":
+        if counts.get("provider_operations", 0) >= MAX_PROVIDER_OPERATIONS or counts.get("route_plans", 0) >= 2:
+            route = unavailable_route(
+                origin=req["origin"], end_location=req.get("end_location"),
+                requested_days=req["duration_days"],
+                max_driving_hours_per_day=req["max_driving_hours_per_day"],
+                reason="Route-provider call limit reached; use fewer stops or try again later.",
+            )
+            return {"route": route.model_dump(mode="json"), "call_counts": counts}
+        counts["provider_operations"] = counts.get("provider_operations", 0) + 1
+        counts["route_plans"] = counts.get("route_plans", 0) + 1
     provider_name = settings.route_provider.strip().lower()
     try:
         provider = get_route_provider(provider_name, settings.geoapify_api_key)
@@ -140,7 +200,7 @@ def plan_route(state: dict) -> dict:
             requested_days=req["duration_days"],
             max_driving_hours_per_day=req["max_driving_hours_per_day"], reason=str(exc),
         )
-        return {"route": route.model_dump(mode="json")}
+        return {"route": route.model_dump(mode="json"), "call_counts": counts}
     if provider is None:
         route = unavailable_route(
             origin=req["origin"], end_location=req.get("end_location"),
@@ -152,17 +212,17 @@ def plan_route(state: dict) -> dict:
         route = RoutePlanningService(provider).plan(
             origin=req["origin"],
             end_location=req.get("end_location"),
-            attraction_candidates=state.get("destinations", []),
+            attraction_candidates=([] if state.get("route_revision_mode") == "mandatory_only" else state.get("destinations", [])),
             mandatory_stops=req.get("mandatory_stops", []),
             requested_days=req["duration_days"],
             max_driving_hours_per_day=req["max_driving_hours_per_day"],
         )
-    return {"route": route.model_dump(mode="json")}
+    return {"route": route.model_dump(mode="json"), "call_counts": counts}
 
 
-def calculate_budget(state: dict) -> dict:
+def calculate_budget(state: TripState) -> TripUpdate:
     req = state["request"]
-    destination = state["destinations"][0]
+    destination = (state.get("destinations") or [{}])[0]
     raw = estimate_budget(
         round_trip_km=(
             state["route"]["total_distance_meters"] / 1000
@@ -188,13 +248,14 @@ def calculate_budget(state: dict) -> dict:
     return {"expenses": raw}
 
 
-def build_itinerary(state: dict) -> dict:
+def build_itinerary(state: TripState) -> TripUpdate:
     req = state["request"]
-    destinations = state["destinations"]
-    selected = destinations[0]
+    destinations = state.get("destinations", [])
+    selected = destinations[0] if destinations else None
     route = RoutePlan.model_validate(state.get("route") or {})
     provider = settings.llm_provider.strip().lower()
-    fallback_drive_hours = selected.get("one_way_drive_hours") if settings.route_provider.strip().lower() == "none" else None
+    failures = list(state.get("failure_messages", []))
+    fallback_drive_hours = selected.get("one_way_drive_hours") if selected and settings.route_provider.strip().lower() == "none" else None
     if route.status == "available":
         days = []
         for route_day in route.days:
@@ -238,6 +299,18 @@ def build_itinerary(state: dict) -> dict:
                 "activity_time_status": "not_estimated",
             })
         return {"itinerary": days}
+    if selected is None:
+        return {"itinerary": [{
+            "day": day_number,
+            "title": f"Trip day {day_number} · planning unavailable",
+            "stops": [],
+            "estimated_driving_hours": None,
+            "driving_distance_km": None,
+            "route_legs": [],
+            "within_max_driving_time": None,
+            "activity_duration_hours": None,
+            "activity_time_status": "not_estimated",
+        } for day_number in range(1, req["duration_days"] + 1)]}
     if settings.route_provider.strip().lower() != "none":
         generated_days = [
             GeneratedDay(
@@ -259,26 +332,40 @@ def build_itinerary(state: dict) -> dict:
         ]
         data_status = f"{state['data_mode']}_result"
     elif provider == "groq":
-        generated = generate_structured(
-            GeneratedItinerary,
-            system_prompt=(
-                "Create one concise itinerary outline for every requested trip day. "
-                "Use only the supplied trip and candidate destination data. Do not add "
-                "other places, live facts, prices, or precise route claims. The final day "
-                "of a multi-day trip is the return to the supplied origin."
-            ),
-            payload={
-                "trip": _json_trip_request(req),
-                "candidate_destinations": destinations,
-                "selected_destination": selected,
-            },
-        )
-        days_by_number = {day.day: day for day in generated.days}
-        expected_days = set(range(1, req["duration_days"] + 1))
-        if len(days_by_number) != len(generated.days) or set(days_by_number) != expected_days:
-            raise LLMResponseError("Generated itinerary must include each trip day exactly once.")
-        generated_days = [days_by_number[number] for number in sorted(days_by_number)]
-        data_status = "ai_generated_from_mock_candidates"
+        counts = dict(state.get("call_counts", {}))
+        if counts.get("model_calls", 0) >= MAX_MODEL_CALLS:
+            generated_days = _mock_itinerary(req, selected)
+            data_status = "deterministic_fallback_model_call_limit"
+            failures.append("Model-call limit reached; used a deterministic itinerary template.")
+        else:
+            counts["model_calls"] = counts.get("model_calls", 0) + 1
+            try:
+                generated = generate_structured(
+                    GeneratedItinerary,
+                    system_prompt=(
+                        "Create one concise itinerary outline for every requested trip day. "
+                        "Use only the supplied trip and candidate destination data. Do not add "
+                        "other places, live facts, prices, or precise route claims. The final day "
+                        "of a multi-day trip is the return to the supplied origin. If the activity "
+                        "allowance is zero, favor free activities."
+                    ),
+                    payload={
+                        "trip": _json_trip_request(req),
+                        "candidate_destinations": destinations,
+                        "selected_destination": selected,
+                        "revision_history": state.get("revision_history", []),
+                    },
+                )
+                days_by_number = {day.day: day for day in generated.days}
+                expected_days = set(range(1, req["duration_days"] + 1))
+                if len(days_by_number) != len(generated.days) or set(days_by_number) != expected_days:
+                    raise LLMResponseError("Generated itinerary must include each trip day exactly once.")
+                generated_days = [days_by_number[number] for number in sorted(days_by_number)]
+                data_status = "ai_generated_from_mock_candidates"
+            except Exception:
+                generated_days = _mock_itinerary(req, selected)
+                data_status = "deterministic_fallback_model_failure"
+                failures.append("Itinerary model failed or returned invalid output; used a deterministic template.")
     elif provider == "mock":
         generated_days = _mock_itinerary(req, selected)
         data_status = "illustrative_demo_data"
@@ -337,12 +424,19 @@ def build_itinerary(state: dict) -> dict:
             "activity_duration_hours": None,
             "activity_time_status": "not_estimated",
         })
-    return {"itinerary": days}
+    update: TripUpdate = {"itinerary": days}
+    if provider == "groq" and "counts" in locals():
+        update["call_counts"] = counts
+    if failures != state.get("failure_messages", []):
+        update["failure_messages"] = failures
+    return update
 
 
 def _json_trip_request(request: dict) -> dict:
     start_date = request["start_date"]
-    return {**request, "start_date": start_date.isoformat() if isinstance(start_date, date) else start_date}
+    return {key: value for key, value in request.items() if not key.startswith("_")} | {
+        "start_date": start_date.isoformat() if isinstance(start_date, date) else start_date
+    }
 
 
 def _mock_itinerary(request: dict, selected: dict) -> list[GeneratedDay]:
@@ -361,26 +455,116 @@ def _mock_itinerary(request: dict, selected: dict) -> list[GeneratedDay]:
     return days
 
 
-def verify_plan(state: dict) -> dict:
+def verify_plan(state: TripState) -> TripUpdate:
     req = state["request"]
     issues = list(state.get("issues", []))
-    if state["expenses"]["within_budget"] is False:
-        issues.append("The estimated budget exceeds the requested budget; the demo workflow does not yet automatically replan.")
     route = state.get("route") or {}
-    if route.get("status") == "available" and route.get("feasibility_status") == "infeasible" and route.get("reason"):
-        issues.append(route["reason"])
-    elif route.get("status") != "available":
-        for day in state["itinerary"]:
-            if day["estimated_driving_hours"] is not None and day["estimated_driving_hours"] > req["max_driving_hours_per_day"]:
-                issues.append(
-                    f"Day {day['day']} exceeds the requested daily driving limit in illustrative demo estimates."
-                )
-    return {"issues": issues}
+    expenses = state.get("expenses", {})
+    findings: list[ConstraintFinding] = []
+
+    if expenses.get("within_budget") is True:
+        findings.append({"code": "budget_limit", "category": "hard", "status": "passed", "message": f"Estimated total is within the ₹{req['budget_inr']:g} budget.", "action": None})
+    elif expenses.get("within_budget") is False:
+        message = f"Estimated total ₹{expenses['total_inr']:g} exceeds the ₹{req['budget_inr']:g} budget."
+        findings.append({"code": "budget_limit", "category": "hard", "status": "failed", "message": message, "action": "Reduce discretionary costs or raise the budget."})
+        issues.append(message)
+    else:
+        findings.append({"code": "budget_limit", "category": "hard", "status": "unverified", "message": "Budget total is incomplete because route distance is unavailable.", "action": "Configure live routing or verify a route distance."})
+
+    has_failed_route = False
+    if route.get("status") == "available":
+        route_feasible = route.get("feasibility_status") == "feasible"
+        has_failed_route = not route_feasible
+        if route_feasible:
+            findings.append({"code": "daily_driving_limit", "category": "hard", "status": "passed", "message": "Provider route fits the requested daily driving limit and duration.", "action": None})
+        else:
+            message = route.get("reason") or "Provider route exceeds a driving constraint."
+            findings.append({"code": "daily_driving_limit", "category": "hard", "status": "failed", "message": message, "action": "Remove optional stops, add days, or change the route."})
+            issues.append(message)
+        mandatory = [str(name).casefold() for name in req.get("mandatory_stops", [])]
+        resolved = [stop.get("name", "").casefold() for stop in route.get("ordered_stops", [])]
+        missing = [name for name in mandatory if not any(name in stop for stop in resolved)]
+        if missing:
+            has_failed_route = True
+        findings.append({"code": "mandatory_stops", "category": "hard", "status": "failed" if missing else "passed", "message": f"Mandatory stops missing from route: {', '.join(missing)}." if missing else "All mandatory stops are included in the provider route.", "action": "Correct or resolve each mandatory stop." if missing else None})
+    else:
+        findings.append({"code": "daily_driving_limit", "category": "hard", "status": "unverified", "message": route.get("reason") or "No provider route is available to verify driving time.", "action": "Configure a route provider or verify the route manually."})
+        for day in state.get("itinerary", []):
+            hours = day.get("estimated_driving_hours")
+            if hours is not None and hours > req["max_driving_hours_per_day"]:
+                message = f"Day {day['day']} illustrative driving estimate exceeds the requested daily driving limit."
+                issues.append(message)
+                findings.append({"code": "illustrative_driving_limit", "category": "information", "status": "advisory", "message": message, "action": "Use live routing to verify or revise the day plan."})
+        if req.get("mandatory_stops"):
+            findings.append({"code": "mandatory_stops", "category": "hard", "status": "unverified", "message": "Mandatory stops could not be checked against a provider route.", "action": "Configure a route provider."})
+
+    expected_days = req["duration_days"]
+    if len(state.get("itinerary", [])) == expected_days:
+        findings.append({"code": "trip_duration", "category": "hard", "status": "passed", "message": "Itinerary contains one entry for each requested day.", "action": None})
+    else:
+        findings.append({"code": "trip_duration", "category": "hard", "status": "failed", "message": "Itinerary day count does not match the requested duration.", "action": "Regenerate the day-by-day itinerary."})
+
+    findings.extend({"code": "provider_or_model_failure", "category": "information", "status": "advisory", "message": message, "action": "Review provider configuration or retry later."} for message in state.get("failure_messages", []))
+    over_budget = expenses.get("within_budget") is False
+    revisions = list(state.get("revision_history", []))
+    decision = "finish"
+    optional_stops = [s for s in route.get("ordered_stops", []) if s.get("stop_type") == "attraction" and not s.get("mandatory")]
+    if has_failed_route and state.get("route_revision_count", 0) < 1 and state.get("revision_count", 0) < MAX_REVISIONS:
+        decision = "revise_route"
+    elif over_budget and optional_stops and state.get("route_revision_count", 0) < 1 and state.get("revision_count", 0) < MAX_REVISIONS:
+        decision = "revise_route"
+    elif over_budget and expenses.get("categories", {}).get("activities", {}).get("source") == "estimate" and expenses.get("activities_inr", 0) > 0 and state.get("budget_revision_count", 0) < 1 and state.get("revision_count", 0) < MAX_REVISIONS:
+        decision = "revise_budget"
+    elif any(f["code"] == "trip_duration" and f["status"] == "failed" for f in findings) and state.get("itinerary_revision_count", 0) < 1 and state.get("revision_count", 0) < MAX_REVISIONS:
+        decision = "revise_itinerary"
+
+    if decision != "finish":
+        return {"verification_decision": decision, "revision_history": revisions, "issues": issues}
+
+    hard_statuses = [f["status"] for f in findings if f["category"] == "hard"]
+    if any(value in ("failed", "unverified") for value in hard_statuses):
+        validation_status = "unresolved"
+        issues.extend(f["action"] for f in findings if f["category"] == "hard" and f["status"] in ("failed", "unverified") and f["action"] and f["action"] not in issues)
+    else:
+        validation_status = "revised" if revisions else "passed"
+    validation: PlanValidation = {
+        "status": validation_status,
+        "constraints": findings,
+        "revision_history": revisions,
+        "revision_count": state.get("revision_count", 0),
+        "call_counts": state.get("call_counts", {}),
+    }
+    return {"validation": validation, "verification_decision": "finish", "revision_history": revisions, "issues": list(dict.fromkeys(issues))}
 
 
-def format_response(state: dict) -> dict:
+def revise_route(state: TripState) -> TripUpdate:
+    revisions = list(state.get("revision_history", []))
+    optional_stops = [stop for stop in (state.get("route") or {}).get("ordered_stops", []) if stop.get("stop_type") == "attraction" and not stop.get("mandatory")]
+    if optional_stops:
+        reason = "Removed optional attraction waypoints and retained origin, end, and mandatory stops to reduce route distance and driving time."
+    else:
+        reason = "Rechecked the route with only hard-required waypoints; no optional stops were available to remove, so any remaining violation will be reported unresolved."
+    revisions.append(reason)
+    return {"route_revision_mode": "mandatory_only", "route_revision_count": state.get("route_revision_count", 0) + 1, "revision_count": state.get("revision_count", 0) + 1, "revision_history": revisions}
+
+
+def revise_budget(state: TripState) -> TripUpdate:
+    req = dict(state["request"])
+    req["activities_allowance_inr_per_person_per_day"] = 0
+    revisions = list(state.get("revision_history", []))
+    revisions.append("Set the estimate-only activity allowance to ₹0/person/day and asked itinerary generation to favor free activities; user-entered amounts were not changed.")
+    return {"request": req, "budget_revision_count": state.get("budget_revision_count", 0) + 1, "revision_count": state.get("revision_count", 0) + 1, "revision_history": revisions}
+
+
+def revise_itinerary(state: TripState) -> TripUpdate:
+    revisions = list(state.get("revision_history", []))
+    revisions.append("The independent verifier found a day-count mismatch; regenerated the itinerary against the requested trip duration.")
+    return {"itinerary_revision_count": state.get("itinerary_revision_count", 0) + 1, "revision_count": state.get("revision_count", 0) + 1, "revision_history": revisions}
+
+
+def format_response(state: TripState) -> TripUpdate:
     req = state["request"]
-    destination = state["destinations"][0]
+    destination = (state.get("destinations") or [{"name": "unavailable"}])[0]
     warnings = []
     if state.get("data_mode") == "groq_demo":
         warnings.append("AI mode: destination ranking and itinerary text were generated from mock place results and trip data.")
@@ -394,6 +578,8 @@ def format_response(state: dict) -> dict:
             f"Place names, coordinates, available metadata, and links are returned by {provider_name}.",
             "Live place results are returned with source links and are not sent to the Groq model.",
         ])
+    elif state.get("data_mode") == "unavailable":
+        warnings.append("Destination research is unavailable; the workflow did not substitute mock destinations.")
     else:
         warnings.append("Demo mode: place results are mock examples and do not describe verified businesses or attractions.")
     if state.get("weather", {}).get("status") != "available":
@@ -411,9 +597,13 @@ def format_response(state: dict) -> dict:
         warnings.append(route.get("reason") or "Live road routing is unavailable; no drive distances or times are verified.")
         if state.get("data_mode") in ("google_places", "openstreetmap", "geoapify"):
             warnings.append("Place-provider results do not establish route distance or driving time.")
-    warnings.append("Lodging, food, toll, and activity costs are illustrative estimates; route provider does not verify them.")
+    warnings.append("Budget category sources are shown individually; Geoapify does not provide toll, lodging, food, or activity prices.")
+    warnings.extend(state.get("failure_messages", []))
     warnings.extend(issue for issue in state.get("issues", []) if issue not in warnings)
     summary = (
+        f"Draft {req['duration_days']}-day trip from {req['origin']}; destination research is unavailable."
+        if state.get("data_mode") == "unavailable"
+        else
         f"Draft {req['duration_days']}-day trip from {req['origin']}."
         if state.get("data_mode") in ("google_places", "openstreetmap", "geoapify")
         else f"Draft {req['duration_days']}-day trip from {req['origin']} focused on {destination['name']}."
@@ -431,6 +621,15 @@ def format_response(state: dict) -> dict:
             "destinations": state["destinations"],
             "weather": state.get("weather") or unavailable_weather().model_dump(mode="json"),
             "route": route,
+            "hard_requirements": state.get("hard_requirements", []),
+            "preferences": state.get("preferences", []),
+            "validation": state.get("validation", {
+                "status": "unresolved",
+                "constraints": [],
+                "revision_history": state.get("revision_history", []),
+                "revision_count": state.get("revision_count", 0),
+                "call_counts": state.get("call_counts", {}),
+            }),
             "warnings": warnings,
             "data_mode": state.get("data_mode", "demo"),
         }

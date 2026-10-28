@@ -438,8 +438,11 @@ def test_plan_api_reports_no_places_without_substituting_mock_results(monkeypatc
 
     response = TestClient(app).post("/api/trips/plan", json=request)
 
-    assert response.status_code == 404
-    assert "No matching places" in response.json()["detail"]
+    assert response.status_code == 200
+    plan = response.json()
+    assert plan["destinations"] == []
+    assert plan["validation"]["status"] == "unresolved"
+    assert any("No matching places" in warning for warning in plan["warnings"])
 
 
 def test_live_places_flow_returns_provider_data_without_fabricating_routes(monkeypatch):

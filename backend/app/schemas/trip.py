@@ -1,8 +1,25 @@
 from datetime import date
+from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 from app.services.places import PlaceResult
 from app.services.routes import RoutePlan, RouteLeg
 from app.services.weather import WeatherResult
+
+
+class ConstraintFinding(BaseModel):
+    code: str
+    category: Literal["hard", "preference", "information"]
+    status: Literal["passed", "failed", "unverified", "advisory"]
+    message: str
+    action: str | None = None
+
+
+class PlanValidation(BaseModel):
+    status: Literal["passed", "revised", "unresolved"]
+    constraints: list[ConstraintFinding]
+    revision_history: list[str]
+    revision_count: int = 0
+    call_counts: dict[str, int]
 
 
 class TripPlanRequest(BaseModel):
@@ -100,7 +117,10 @@ class TripPlanResponse(BaseModel):
     expenses: ExpenseBreakdown
     itinerary: list[ItineraryDay]
     warnings: list[str]
+    hard_requirements: list[str] = Field(default_factory=list)
+    preferences: list[str] = Field(default_factory=list)
     destinations: list[PlaceResult]
     weather: WeatherResult
     route: RoutePlan
+    validation: PlanValidation
     data_mode: str = "demo"

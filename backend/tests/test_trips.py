@@ -55,7 +55,9 @@ def test_plan_trip_reports_budget_overrun_without_replanning():
     assert response.status_code == 200
     plan = response.json()
     assert plan["expenses"]["within_budget"] is False
-    assert any("does not yet automatically replan" in warning for warning in plan["warnings"])
+    assert plan["validation"]["status"] == "unresolved"
+    assert plan["validation"]["revision_history"]
+    assert any("exceeds the" in warning for warning in plan["warnings"])
 
 
 def test_plan_trip_reports_daily_driving_limit_exceeded_as_warning():

@@ -3,6 +3,12 @@ import { useState } from 'react'
 const API = 'http://127.0.0.1:8000/api/trips/plan'
 
 export default function App() {
+  const costInputFields = [
+    'vehicle_mileage_kmpl', 'fuel_price_inr_per_litre', 'rooms',
+    'accommodation_rate_inr_per_room_per_night', 'tolls_parking_inr_per_day',
+    'food_allowance_inr_per_person_per_day', 'activities_allowance_inr_per_person_per_day',
+    'contingency_percent'
+  ]
   const [form, setForm] = useState({
     origin: 'Bengaluru',
     end_location: '',
@@ -23,11 +29,13 @@ export default function App() {
     contingency_percent: 10
   })
   const [result, setResult] = useState(null)
+  const [editedCostFields, setEditedCostFields] = useState([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
   function update(key, value) {
     setForm(prev => ({ ...prev, [key]: value }))
+    if (costInputFields.includes(key)) setEditedCostFields(prev => prev.includes(key) ? prev : [...prev, key])
   }
 
   async function submit(event) {
@@ -53,6 +61,9 @@ export default function App() {
       end_location: form.end_location.trim() || null,
       mandatory_stops: form.mandatory_stops.split(',').map(s => s.trim()).filter(Boolean)
     }
+    costInputFields.forEach(key => {
+      if (!editedCostFields.includes(key)) delete payload[key]
+    })
     try {
       const response = await fetch(API, {
         method: 'POST',
@@ -260,6 +271,14 @@ function TripResult({ result }) {
             </div>
           </article>
         ))}
+      </div>
+      <h3 className="section-title">Plan verification · {result.validation.status}</h3>
+      <div className="warnings">
+        {result.hard_requirements?.length > 0 && <p><strong>Hard requirements:</strong> {result.hard_requirements.join(' · ')}</p>}
+        {result.preferences?.length > 0 && <p><strong>Preferences:</strong> {result.preferences.join(', ')}</p>}
+        {result.validation.constraints.map(item => <p key={item.code}><strong>{item.category} · {item.status}:</strong> {item.message}{item.action ? ` Action: ${item.action}` : ''}</p>)}
+        {result.validation.revision_history.map((item, index) => <p key={`revision-${index}`}><strong>Revision {index + 1}:</strong> {item}</p>)}
+        <small>Workflow operations — provider: {result.validation.call_counts.provider_operations ?? 0}, route plans: {result.validation.call_counts.route_plans ?? 0}, model: {result.validation.call_counts.model_calls ?? 0}</small>
       </div>
       <div className="warnings">
         <h3>Planning notes</h3>

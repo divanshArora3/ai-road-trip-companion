@@ -11,6 +11,32 @@ An agentic travel-planning starter built with FastAPI, LangGraph, Pydantic, and 
 
 > Mock mode uses illustrative sample destinations, routes, and cost assumptions. Configure providers for live place and road-route data. Weather forecasts, opening hours, and booking data are not included by default.
 
+## LangGraph planning workflow
+
+The graph uses typed `TripState` fields for validated hard requirements, preferences, provider results, deterministic costs, itinerary, verification results, call counts, and revision history. The stages are request validation → destination research/ranking → route planning → optional weather → deterministic budget calculation → itinerary generation → independent verification → response formatting. Preferences (interest matching) guide ranking and prose; budget, mandatory stops, trip duration, and daily driving time are recorded and verified as hard requirements. Live route metrics and budget arithmetic are produced by provider adapters and deterministic services, never by Groq.
+
+The verifier returns a structured status (`passed`, `revised`, or `unresolved`) and per-constraint findings (`passed`, `failed`, or `unverified`), each with an actionable next step where needed. A failed route or missing mandatory stop loops once to route planning with only hard-required waypoints retained. An over-budget plan can first do the same route simplification; if activity cost is estimate-only, it can then revise that allowance to zero and regenerate the itinerary. A day-count mismatch loops once to itinerary generation. User-entered amounts are never silently changed. Other unresolved hard constraints terminate with an explicit warning and their revision/failure history in the response.
+
+```mermaid
+flowchart TD
+    V[Validate request] --> D[Research and rank destinations]
+    D --> R[Plan route]
+    R --> W[Weather lookup]
+    W --> B[Calculate budget]
+    B --> I[Generate itinerary]
+    I --> C{Verify hard constraints}
+    C -->|passed or retry exhausted| F[Format final response]
+    C -->|route issue, retry available| RR[Revise route: remove optional stops]
+    RR --> R
+    R -->|route retry completed| B
+    C -->|estimate-only budget issue| RB[Revise estimated activity allowance]
+    RB --> B
+    C -->|day-count mismatch| RI[Revise itinerary]
+    RI --> I
+```
+
+Retry limits are fixed: at most two revisions total, one route retry, one estimate-only budget retry, two live route-planning node operations, three model calls, and five provider-operation nodes per request, with a LangGraph recursion limit of 20 as a final guard. Provider operations are counted at workflow-operation level; a route-plan operation can contain multiple Geoapify geocoding requests for its bounded waypoint list. Provider failures produce unavailable provider results; model ranking or itinerary failures fall back to deterministic candidate order or template prose with an advisory. Empty destination results do not silently switch to mock destinations. Provider failures, unavailable data, and exhausted retry budgets end as structured unresolved findings instead of exceptions or infinite loops.
+
 ## Requirements
 - Python 3.11+
 - Node.js 20+
