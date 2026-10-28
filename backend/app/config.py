@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     llm_provider: str = "mock"
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-20b"
-    places_provider: str = "geoapify"
+    places_provider: str = "mock"
     google_places_api_key: str = ""
     geoapify_api_key: str = ""
     weather_provider: str = "none"
