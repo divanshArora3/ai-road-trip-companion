@@ -10,6 +10,13 @@ from app.agents.llm import (
 from app.services.budget import estimate_budget
 from app.services.places import PlacesNoResultsError, get_places_provider, place_queries
 from app.services.weather import WeatherProviderError, get_weather_provider, unavailable_weather
+from app.services.routes import (
+    RoutePlan,
+    RoutePlanningService,
+    RouteProviderError,
+    get_route_provider,
+    unavailable_route,
+)
 
 
 class RankedDestination(BaseModel):
@@ -122,11 +129,46 @@ def fetch_weather(state: dict) -> dict:
     return {"weather": result.model_dump(mode="json")}
 
 
+def plan_route(state: dict) -> dict:
+    req = state["request"]
+    provider_name = settings.route_provider.strip().lower()
+    try:
+        provider = get_route_provider(provider_name, settings.geoapify_api_key)
+    except RouteProviderError as exc:
+        route = unavailable_route(
+            origin=req["origin"], end_location=req.get("end_location"),
+            requested_days=req["duration_days"],
+            max_driving_hours_per_day=req["max_driving_hours_per_day"], reason=str(exc),
+        )
+        return {"route": route.model_dump(mode="json")}
+    if provider is None:
+        route = unavailable_route(
+            origin=req["origin"], end_location=req.get("end_location"),
+            requested_days=req["duration_days"],
+            max_driving_hours_per_day=req["max_driving_hours_per_day"],
+            reason="Live route planning is not configured. Set ROUTE_PROVIDER=geoapify and GEOAPIFY_API_KEY.",
+        )
+    else:
+        route = RoutePlanningService(provider).plan(
+            origin=req["origin"],
+            end_location=req.get("end_location"),
+            attraction_candidates=state.get("destinations", []),
+            mandatory_stops=req.get("mandatory_stops", []),
+            requested_days=req["duration_days"],
+            max_driving_hours_per_day=req["max_driving_hours_per_day"],
+        )
+    return {"route": route.model_dump(mode="json")}
+
+
 def calculate_budget(state: dict) -> dict:
     req = state["request"]
     destination = state["destinations"][0]
     raw = estimate_budget(
-        round_trip_km=destination.get("round_trip_km"),
+        round_trip_km=(
+            state["route"]["total_distance_meters"] / 1000
+            if state.get("route", {}).get("status") == "available"
+            else destination.get("round_trip_km") if settings.route_provider.strip().lower() == "none" else None
+        ),
         mileage_kmpl=req["vehicle_mileage_kmpl"],
         fuel_price_inr_per_litre=req["fuel_price_inr_per_litre"],
         travelers=req["travelers"],
@@ -140,8 +182,63 @@ def build_itinerary(state: dict) -> dict:
     req = state["request"]
     destinations = state["destinations"]
     selected = destinations[0]
+    route = RoutePlan.model_validate(state.get("route") or {})
     provider = settings.llm_provider.strip().lower()
-    if state.get("data_mode") in ("google_places", "openstreetmap", "geoapify"):
+    fallback_drive_hours = selected.get("one_way_drive_hours") if settings.route_provider.strip().lower() == "none" else None
+    if route.status == "available":
+        days = []
+        for route_day in route.days:
+            day_stops = [
+                {
+                    "name": leg.to_stop,
+                    "reason": "Driving leg supplied by Geoapify; activity time is not included.",
+                    "estimated_drive_hours_from_previous": round(leg.duration / 3600, 2),
+                    "estimated_cost_inr": None,
+                    "data_status": "geoapify_route_result",
+                    "mandatory": next((stop.mandatory for stop in route.ordered_stops if stop.name == leg.to_stop), False),
+                }
+                for leg in route_day.legs
+            ]
+            days.append({
+                "day": route_day.day,
+                "title": f"Driving day {route_day.day}",
+                "stops": day_stops,
+                "estimated_driving_hours": round(route_day.driving_duration_seconds / 3600, 2),
+                "driving_distance_km": round(route_day.distance_meters / 1000, 2),
+                "route_legs": [leg.model_dump(mode="json") for leg in route_day.legs],
+                "within_max_driving_time": not route_day.exceeds_daily_limit,
+                "suggested_rest_break_count": route_day.suggested_rest_break_count,
+                "suggested_rest_break_minutes": route_day.suggested_rest_break_minutes,
+                "activity_duration_hours": None,
+                "activity_time_status": route_day.activity_time_status,
+            })
+        while len(days) < req["duration_days"]:
+            day_number = len(days) + 1
+            days.append({
+                "day": day_number,
+                "title": f"Day {day_number} · activities not scheduled",
+                "stops": [],
+                "estimated_driving_hours": 0,
+                "driving_distance_km": 0,
+                "route_legs": [],
+                "within_max_driving_time": True,
+                "suggested_rest_break_count": 0,
+                "suggested_rest_break_minutes": 0,
+                "activity_duration_hours": None,
+                "activity_time_status": "not_estimated",
+            })
+        return {"itinerary": days}
+    if settings.route_provider.strip().lower() != "none":
+        generated_days = [
+            GeneratedDay(
+                day=day_number,
+                title=f"Trip day {day_number}",
+                plan="Route unavailable; do not travel until the route is checked or another route provider is configured.",
+            )
+            for day_number in range(1, req["duration_days"] + 1)
+        ]
+        data_status = "route_unavailable"
+    elif state.get("data_mode") in ("google_places", "openstreetmap", "geoapify"):
         generated_days = [
             GeneratedDay(
                 day=day_number,
@@ -187,43 +284,48 @@ def build_itinerary(state: dict) -> dict:
                 {
                     "name": "Destination research" if is_live_places else selected["name"],
                     "reason": generated_day.plan,
-                    "estimated_drive_hours_from_previous": selected.get("one_way_drive_hours"),
+                    "estimated_drive_hours_from_previous": fallback_drive_hours,
                     "estimated_cost_inr": None if is_live_places else round(state["expenses"]["activities_inr"] / req["duration_days"], 2),
                     "data_status": data_status,
                 }
             ]
             title = generated_day.title
-            drive_hours = selected.get("one_way_drive_hours")
+            drive_hours = fallback_drive_hours
         elif day_number == req["duration_days"] and req["duration_days"] > 1:
             stops = [
                 {
                     "name": f"Return to {req['origin']}",
                     "reason": generated_day.plan,
-                    "estimated_drive_hours_from_previous": selected.get("one_way_drive_hours"),
+                    "estimated_drive_hours_from_previous": fallback_drive_hours,
                     "estimated_cost_inr": None if state.get("data_mode") in ("google_places", "openstreetmap", "geoapify") else 0,
                     "data_status": data_status,
                 }
             ]
             title = generated_day.title
-            drive_hours = selected.get("one_way_drive_hours")
+            drive_hours = fallback_drive_hours
         else:
             is_live_places = state.get("data_mode") in ("google_places", "openstreetmap", "geoapify")
             stops = [
                 {
                     "name": "Destination research" if is_live_places else f"{selected['name']} local exploration",
                     "reason": generated_day.plan,
-                    "estimated_drive_hours_from_previous": selected.get("one_way_drive_hours"),
+                    "estimated_drive_hours_from_previous": fallback_drive_hours,
                     "estimated_cost_inr": None if is_live_places else round(state["expenses"]["activities_inr"] / req["duration_days"], 2),
                     "data_status": data_status,
                 }
             ]
             title = generated_day.title
-            drive_hours = selected.get("one_way_drive_hours")
+            drive_hours = fallback_drive_hours
         days.append({
             "day": day_number,
             "title": title,
             "stops": stops,
             "estimated_driving_hours": drive_hours,
+            "driving_distance_km": None,
+            "route_legs": [],
+            "within_max_driving_time": None,
+            "activity_duration_hours": None,
+            "activity_time_status": "not_estimated",
         })
     return {"itinerary": days}
 
@@ -254,11 +356,15 @@ def verify_plan(state: dict) -> dict:
     issues = list(state.get("issues", []))
     if state["expenses"]["within_budget"] is False:
         issues.append("The estimated budget exceeds the requested budget; the demo workflow does not yet automatically replan.")
-    for day in state["itinerary"]:
-        if day["estimated_driving_hours"] is not None and day["estimated_driving_hours"] > req["max_driving_hours_per_day"]:
-            issues.append(
-                f"Day {day['day']} exceeds the requested daily driving limit in demo estimates."
-            )
+    route = state.get("route") or {}
+    if route.get("status") == "available" and route.get("feasibility_status") == "infeasible" and route.get("reason"):
+        issues.append(route["reason"])
+    elif route.get("status") != "available":
+        for day in state["itinerary"]:
+            if day["estimated_driving_hours"] is not None and day["estimated_driving_hours"] > req["max_driving_hours_per_day"]:
+                issues.append(
+                    f"Day {day['day']} exceeds the requested daily driving limit in illustrative demo estimates."
+                )
     return {"issues": issues}
 
 
@@ -275,15 +381,28 @@ def format_response(state: dict) -> dict:
             "google_places": "Google Places",
         }[state.get("data_mode")]
         warnings.extend([
-            f"Place names, coordinates, available metadata, and links are returned by {provider_name}; no route distance or drive time is verified.",
+            f"Place names, coordinates, available metadata, and links are returned by {provider_name}.",
             "Live place results are returned with source links and are not sent to the Groq model.",
         ])
     else:
         warnings.append("Demo mode: place results are mock examples and do not describe verified businesses or attractions.")
     if state.get("weather", {}).get("status") != "available":
         warnings.append(state.get("weather", {}).get("reason") or "Weather forecast is unavailable.")
-    warnings.append("Route distances, drive times, lodging, food, toll, and activity costs are estimates or unavailable; none are provider-verified.")
-    warnings.extend(state.get("issues", []))
+    route = state.get("route") or {}
+    if route.get("status") == "available":
+        warnings.extend([
+            "Driving distance and duration are Geoapify road-route estimates; activity time is not included.",
+            route.get("date_specific_traffic_reason") or "Date-specific traffic information is unavailable.",
+            "Suggested rest breaks are planning reminders and are not included in driving duration.",
+        ])
+        if route.get("feasibility_status") == "infeasible" and route.get("reason"):
+            warnings.append(route["reason"])
+    else:
+        warnings.append(route.get("reason") or "Live road routing is unavailable; no drive distances or times are verified.")
+        if state.get("data_mode") in ("google_places", "openstreetmap", "geoapify"):
+            warnings.append("Place-provider results do not establish route distance or driving time.")
+    warnings.append("Lodging, food, toll, and activity costs are illustrative estimates; route provider does not verify them.")
+    warnings.extend(issue for issue in state.get("issues", []) if issue not in warnings)
     summary = (
         f"Draft {req['duration_days']}-day trip from {req['origin']}."
         if state.get("data_mode") in ("google_places", "openstreetmap", "geoapify")
@@ -301,6 +420,7 @@ def format_response(state: dict) -> dict:
             "itinerary": state["itinerary"],
             "destinations": state["destinations"],
             "weather": state.get("weather") or unavailable_weather().model_dump(mode="json"),
+            "route": route,
             "warnings": warnings,
             "data_mode": state.get("data_mode", "demo"),
         }

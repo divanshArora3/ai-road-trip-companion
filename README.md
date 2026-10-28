@@ -4,12 +4,12 @@ An agentic travel-planning starter built with FastAPI, LangGraph, Pydantic, and 
 
 ## MVP scope
 - Accept structured trip requirements.
-- Run a LangGraph workflow: validate -> research destinations -> estimate costs -> generate itinerary -> verify constraints.
+- Run a LangGraph workflow: validate -> research destinations -> plan road routes -> estimate costs -> generate itinerary -> verify constraints.
 - Use deterministic code for arithmetic and hard constraints.
 - Start in deterministic mock mode without external API keys.
-- Keep maps/weather integrations behind service interfaces so providers can be swapped later.
+- Keep places, routes, and weather integrations behind service interfaces so providers can be swapped later.
 
-> Demo mode uses illustrative sample destinations and cost assumptions. It does not provide live route, weather, opening-hours, or booking data.
+> Mock mode uses illustrative sample destinations, routes, and cost assumptions. Configure providers for live place and road-route data. Weather forecasts, opening hours, and booking data are not included by default.
 
 ## Requirements
 - Python 3.11+
@@ -49,11 +49,30 @@ Geoapify's free plan currently includes 3,000 credits per day and allows up to 5
 
 `PLACES_PROVIDER=mock` keeps local development and tests deterministic without network access. The legacy `google` adapter remains available with `GOOGLE_PLACES_API_KEY`; it requires a billing-enabled Google Cloud project and follows Google's pricing and display/storage policies. The `osm` option uses shared public Nominatim and Overpass services and may time out when those services are busy. Do not expose provider keys in the frontend.
 
+### Live road routing
+
+Route planning is disabled by default (`ROUTE_PROVIDER=none`) so a fresh checkout works offline. To enable it, set `ROUTE_PROVIDER=geoapify` and `GEOAPIFY_API_KEY` in `backend/.env`. The Places and Routing APIs use the same Geoapify project key. The route adapter geocodes the start, optional end, and mandatory stops, then requests a car route with road distances and driving times. If no ending point is provided, the route returns to the start. Up to one researched attraction per requested day (at most five) and all mandatory stops are sent as intermediate waypoints; Geoapify may reorder intermediate waypoints to reduce detours while keeping the start and end fixed. Mandatory stops remain in the route.
+
+The response exposes each leg's distance in meters and duration in seconds, plus source provider, API documentation link, and retrieval time. Legs are grouped into driving days under `max_driving_hours_per_day`; legs or routes that exceed the limit or requested trip length are marked infeasible with an explanation. Suggested rest breaks are displayed separately from provider driving time. Activity duration is explicitly not estimated. Geoapify accepts a general traffic model but not the selected travel date/time, so date-specific traffic is marked unavailable.
+
+Geoapify Routing currently uses a free plan with 3,000 credits per day. Each waypoint pair costs one credit, longer routes may cost more, and stop optimization can add matrix-calculation credits. The plan permits up to five requests per second and requires Geoapify and data-source attribution. See the [Routing API documentation](https://apidocs.geoapify.com/docs/routing/) and [pricing](https://www.geoapify.com/pricing/).
+
+#### Test routing with a configured provider
+
+The automated route tests use mocked Geoapify responses and never call the network. To manually integration-test a configured key:
+
+1. Set `PLACES_PROVIDER=geoapify`, `ROUTE_PROVIDER=geoapify`, and `GEOAPIFY_API_KEY` in `backend/.env`.
+2. Start the backend and submit a trip in the frontend. Provide an origin, optional ending point, one or more comma-separated mandatory stops, and a daily driving limit.
+3. Confirm `route.status` is `available`, `route.legs` contain meter/second values and a Geoapify source, `route.ordered_stops` contains every mandatory stop, and `route.feasibility_status` reflects the requested daily limit and trip duration.
+4. Confirm `route.date_specific_traffic_available` is `false`; the provider's route time is not a date-specific traffic prediction.
+
+To inspect the API response directly, submit a `POST /api/trips/plan` request using the request shape under [API](#api), adding `end_location` and `mandatory_stops` as needed. When routing is disabled or a route cannot be resolved, `route.status` is `unavailable` with a reason; the workflow does not substitute live-looking drive times.
+
 Weather defaults to disabled. Set `WEATHER_PROVIDER=open_meteo` to request a daily forecast for the selected provider coordinates. Open-Meteo's public API requires no key for non-commercial use and is limited to 10,000 calls/day, 5,000/hour, and 600/minute. Commercial use requires an Open-Meteo subscription and customer endpoint/key. For a paid account, set `OPEN_METEO_ENDPOINT=https://customer-api.open-meteo.com/v1/forecast` and `OPEN_METEO_API_KEY`. Weather results include a retrieval timestamp and source link, with Open-Meteo attribution in the UI. Forecasts beyond the 16-day horizon are explicitly marked unavailable. See [forecast variables](https://open-meteo.com/en/docs), [terms and free-tier limits](https://open-meteo.com/en/terms), and [commercial plans and licensing](https://open-meteo.com/en/pricing).
 
-Routes and drive times are still unavailable without a routing provider. Fuel totals are withheld when route distance is missing; remaining cost assumptions are marked as illustrative estimates. Provider adapter tests use mocked HTTP responses and make no network calls.
+When live routing is unavailable, drive distance and time are reported as unavailable (mock mode may include clearly labeled illustrative values). Fuel totals are withheld when no route distance is available; remaining cost assumptions are marked as illustrative estimates. Provider adapter tests use mocked HTTP responses and make no network calls.
 
-After installing backend requirements, set `LLM_PROVIDER=groq` and `GROQ_API_KEY` in `backend/.env` if you want Groq-generated itinerary text. To use live destination research, set `PLACES_PROVIDER=geoapify` and `GEOAPIFY_API_KEY`; otherwise the app uses repeatable mock destinations. Weather is optional. Start the backend from `backend/` and submit a trip in the frontend. The response reports each destination's provider, source link, available metadata, attribution, and retrieval timestamp.
+After installing backend requirements, set `LLM_PROVIDER=groq` and `GROQ_API_KEY` in `backend/.env` if you want Groq-generated itinerary text. To use live destination research, set `PLACES_PROVIDER=geoapify` and `GEOAPIFY_API_KEY`; to use live route estimates, set `ROUTE_PROVIDER=geoapify` as well. Otherwise the app uses repeatable mock destinations and reports live routing as unavailable. Weather is optional. Start the backend from `backend/` and submit a trip in the frontend. The response reports each destination's provider, source link, available metadata, attribution, and retrieval timestamp, together with the route plan when configured.
 
 ## API
 - `GET /api/health`
@@ -63,6 +82,8 @@ Example request:
 ```json
 {
   "origin": "Bengaluru",
+  "end_location": null,
+  "mandatory_stops": [],
   "start_date": "2026-11-14",
   "duration_days": 3,
   "travelers": 2,
@@ -85,7 +106,7 @@ frontend/src/
 ```
 
 ## Next milestones
-1. Add a real routing provider and route-specific estimates.
+1. Add map visualization and user control over researched route stops.
 2. Add PostgreSQL persistence for saved trips and agent runs.
 3. Add replanning from user follow-up messages.
 4. Add workflow evaluation, observability, and deployment.

@@ -5,6 +5,8 @@ const API = 'http://127.0.0.1:8000/api/trips/plan'
 export default function App() {
   const [form, setForm] = useState({
     origin: 'Bengaluru',
+    end_location: '',
+    mandatory_stops: '',
     start_date: '2026-11-14',
     duration_days: 3,
     travelers: 2,
@@ -35,7 +37,9 @@ export default function App() {
       max_driving_hours_per_day: Number(form.max_driving_hours_per_day),
       vehicle_mileage_kmpl: Number(form.vehicle_mileage_kmpl),
       fuel_price_inr_per_litre: Number(form.fuel_price_inr_per_litre),
-      interests: form.interests.split(',').map(s => s.trim()).filter(Boolean)
+      interests: form.interests.split(',').map(s => s.trim()).filter(Boolean),
+      end_location: form.end_location.trim() || null,
+      mandatory_stops: form.mandatory_stops.split(',').map(s => s.trim()).filter(Boolean)
     }
     try {
       const response = await fetch(API, {
@@ -58,7 +62,7 @@ export default function App() {
       <nav className="nav">
         <div className="brand-mark">R</div>
         <div className="brand">roadwise<span> / AI trip companion</span></div>
-        <div className="status"><i /> {['google_places', 'openstreetmap', 'geoapify'].includes(result?.data_mode) ? 'LIVE PLACE RESULTS' : 'PLANNING PREVIEW'}</div>
+        <div className="status"><i /> {result?.route?.status === 'available' ? 'LIVE ROUTE PLAN' : ['google_places', 'openstreetmap', 'geoapify'].includes(result?.data_mode) ? 'LIVE PLACE RESULTS' : 'PLANNING PREVIEW'}</div>
       </nav>
 
       <section className="hero">
@@ -76,6 +80,15 @@ export default function App() {
 
           <label>Starting point
             <input value={form.origin} onChange={e => update('origin', e.target.value)} required />
+          </label>
+
+          <label>Ending point
+            <input value={form.end_location} onChange={e => update('end_location', e.target.value)} placeholder="Leave blank to return to starting point" />
+          </label>
+
+          <label>Stops you must visit
+            <input value={form.mandatory_stops} onChange={e => update('mandatory_stops', e.target.value)} placeholder="Add places separated by commas" />
+            <small>All required stops are kept in the route; their order may be optimized.</small>
           </label>
 
           <div className="two-col">
@@ -117,7 +130,7 @@ export default function App() {
           <button className="primary-btn" disabled={loading}>
             {loading ? 'Building your plan…' : 'Generate trip plan'} <span>↗</span>
           </button>
-          <p className="form-footnote">Place and weather data appear only when their providers are enabled. Routing and cost figures remain estimates or unavailable.</p>
+          <p className="form-footnote">Live routing is available when Geoapify routing is configured. Driving time excludes activities and suggested breaks.</p>
         </form>
 
         <section className="panel result-panel">
@@ -173,6 +186,18 @@ function TripResult({ result }) {
       {result.weather.status === 'available'
         ? <div className="warnings">{result.weather.daily.map(day => <p key={day.date}>{day.date}: {day.temperature_max_c == null ? 'Temperature unavailable' : String(day.temperature_max_c) + '°C max'}, {day.precipitation_probability_max == null ? 'rain probability unavailable' : String(day.precipitation_probability_max) + '% rain probability'}</p>)}<a href={result.weather.source_url} target="_blank" rel="noreferrer">Source: Open-Meteo</a>{result.weather.retrieved_at && <small>Retrieved {new Date(result.weather.retrieved_at).toLocaleString()}</small>}</div>
         : <p>{result.weather.reason || 'Weather information unavailable.'}</p>}
+      <h3 className="section-title">Road route</h3>
+      {result.route?.status === 'available'
+        ? <div className="warnings">
+            <p><strong>Route feasibility: {result.route.feasibility_status}</strong></p>
+            <p>{(result.route.total_distance_meters / 1000).toFixed(1)} km · {(result.route.total_driving_duration_seconds / 3600).toFixed(1)} driving hours · {result.route.required_driving_days} driving day(s) estimated</p>
+            <p>Stops: {result.route.ordered_stops.map(stop => stop.name).join(' → ')}</p>
+            {result.route.reason && <p>{result.route.reason}</p>}
+            <p>{result.route.date_specific_traffic_reason}</p>
+            {result.route.source_url && <a href={result.route.source_url} target="_blank" rel="noreferrer">Source: Geoapify Routing API</a>}
+            {result.route.attributions?.map(item => <p key={item}><a href={item.includes('Geoapify') ? 'https://www.geoapify.com/' : 'https://www.openstreetmap.org/copyright'} target="_blank" rel="noreferrer">{item}</a></p>)}
+          </div>
+        : <p>{result.route?.reason || 'Road route unavailable.'}</p>}
       <div className="expense-list">
         {[
           ['Fuel', result.expenses.fuel_inr],
@@ -191,6 +216,11 @@ function TripResult({ result }) {
             <div className="day-content">
               <h3>{day.title}</h3>
               <p>Estimated driving: {day.estimated_driving_hours == null ? 'Unavailable' : String(day.estimated_driving_hours) + ' hours'}</p>
+              {day.driving_distance_km != null && <p>Road distance: {day.driving_distance_km} km</p>}
+              {day.within_max_driving_time != null && <p>Daily driving limit: {day.within_max_driving_time ? 'within limit' : 'exceeded'}</p>}
+              {day.suggested_rest_break_count > 0 && <p>Suggested rest: {day.suggested_rest_break_count} × 15-minute break(s); not included in driving time.</p>}
+              <p>Activity time: {day.activity_duration_hours == null ? 'not estimated' : `${day.activity_duration_hours} hours`}</p>
+              {day.route_legs?.map(leg => <div className="stop" key={leg.sequence}><strong>{leg.from_stop} → {leg.to_stop}</strong><span>{(leg.distance / 1000).toFixed(1)} km · {(leg.duration / 3600).toFixed(1)} driving hours · {leg.source_provider}</span></div>)}
               {day.stops.map((stop, i) => <div className="stop" key={i}><strong>{stop.name}</strong><span>{stop.reason}</span></div>)}
             </div>
           </article>

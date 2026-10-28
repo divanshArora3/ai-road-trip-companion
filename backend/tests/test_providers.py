@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -15,6 +15,16 @@ from app.services.places import (
     PlacesTimeoutError,
 )
 from app.services.weather import OpenMeteoProvider, WeatherRateLimitError, WeatherTimeoutError
+from app.services.routes import (
+    GeoapifyRoutingProvider,
+    RouteLeg,
+    RouteNoPathError,
+    RoutePlanningService,
+    RouteRateLimitError,
+    RouteTimeoutError,
+    RouteWaypoint,
+    _assign_legs_to_days,
+)
 from fastapi.testclient import TestClient
 
 
@@ -186,6 +196,160 @@ def test_geoapify_adapter_requires_key_and_handles_empty_and_rate_limit():
         GeoapifyPlacesProvider("geo-test-key", client=client).search(
             ["tourist attractions near Mysuru"]
         )
+
+
+def test_geoapify_route_adapter_returns_optimized_structured_legs():
+    def respond(request):
+        assert request.url.params["apiKey"] == "route-test-key"
+        if request.url.path == "/v1/geocode/search":
+            return httpx.Response(200, json={"results": [{
+                "lat": 12.3, "lon": 76.4, "formatted": "Mysuru, Karnataka, India",
+            }]})
+        assert request.url.path == "/v1/routing"
+        assert request.url.params["mode"] == "drive"
+        assert request.url.params["optimize_stops"] == "true"
+        assert request.url.params["traffic"] == "approximated"
+        return httpx.Response(200, json={"results": [{
+            "distance": 10000,
+            "distance_units": "Meters",
+            "time": 1400,
+            "waypoints": [
+                {"original_index": 0}, {"original_index": 2},
+                {"original_index": 1}, {"original_index": 3},
+            ],
+            "legs": [
+                {"distance": 3000, "time": 400},
+                {"distance": 4000, "time": 500},
+                {"distance": 3000, "time": 500},
+            ],
+        }]})
+
+    client = httpx.Client(transport=httpx.MockTransport(respond))
+    provider = GeoapifyRoutingProvider("route-test-key", client=client)
+    origin = provider.geocode("Mysuru", stop_type="origin")
+    mid_one = RouteWaypoint(name="A", latitude=12.31, longitude=76.41, stop_type="attraction")
+    mid_two = RouteWaypoint(name="B", latitude=12.32, longitude=76.42, stop_type="mandatory", mandatory=True)
+    end = RouteWaypoint(name="Home", latitude=12.3, longitude=76.4, stop_type="end", mandatory=True)
+
+    trace = provider.route([origin, mid_one, mid_two, end])
+
+    assert [stop.name for stop in trace.ordered_waypoints] == ["Mysuru, Karnataka, India", "B", "A", "Home"]
+    assert [(leg.from_stop, leg.to_stop) for leg in trace.legs] == [
+        ("Mysuru, Karnataka, India", "B"), ("B", "A"), ("A", "Home")
+    ]
+    assert trace.total_distance_meters == 10000
+    assert trace.total_duration_seconds == 1400
+    assert trace.legs[0].distance_unit == "m"
+    assert trace.legs[0].duration_unit == "s"
+
+
+def test_route_service_keeps_mandatory_stops_and_checks_daily_limit():
+    class FakeRouteProvider:
+        provider_name = "geoapify"
+
+        def geocode(self, location, *, stop_type="mandatory"):
+            positions = {
+                "Start": (12.0, 76.0),
+                "Required Temple": (12.1, 76.1),
+                "End": (13.0, 77.0),
+            }
+            lat, lon = positions[location]
+            return RouteWaypoint(name=location, latitude=lat, longitude=lon, stop_type=stop_type, mandatory=stop_type == "mandatory")
+
+        def route(self, waypoints):
+            retrieved = datetime.now(timezone.utc)
+            ordered = [waypoints[0], *reversed(waypoints[1:-1]), waypoints[-1]]
+            legs = [
+                RouteLeg(sequence=i + 1, from_stop=ordered[i].name, to_stop=ordered[i + 1].name,
+                         distance=120000, duration=4 * 3600, source_provider="geoapify",
+                         source_url="https://apidocs.geoapify.com/docs/routing/", retrieved_at=retrieved)
+                for i in range(len(ordered) - 1)
+            ]
+            from app.services.routes import RouteTrace
+            return RouteTrace(ordered_waypoints=ordered, legs=legs,
+                              total_distance_meters=sum(leg.distance for leg in legs),
+                              total_duration_seconds=sum(leg.duration for leg in legs),
+                              provider="geoapify", source_url="https://apidocs.geoapify.com/docs/routing/",
+                              retrieved_at=retrieved)
+
+    result = RoutePlanningService(FakeRouteProvider()).plan(
+        origin="Start", end_location="End", attraction_candidates=[],
+        mandatory_stops=["Required Temple"], requested_days=1,
+        max_driving_hours_per_day=3,
+    )
+
+    assert result.status == "available"
+    assert result.feasibility_status == "infeasible"
+    assert result.required_driving_days == 2
+    assert result.legs[0].exceeds_daily_limit is True
+    assert result.ordered_stops[1].name == "Required Temple"
+    assert "exceeds the daily driving limit" in result.reason
+    assert result.date_specific_traffic_available is False
+
+
+def test_route_day_packing_adds_separate_rest_break_suggestions():
+    now = datetime.now(timezone.utc)
+    legs = [
+        RouteLeg(sequence=i, from_stop=f"P{i}", to_stop=f"P{i+1}", distance=50000,
+                 duration=3 * 3600, source_provider="geoapify",
+                 source_url="https://apidocs.geoapify.com/docs/routing/", retrieved_at=now)
+        for i in (1, 2)
+    ]
+
+    days = _assign_legs_to_days(legs, 5 * 3600)
+
+    assert len(days) == 2
+    assert days[0].driving_duration_seconds == 3 * 3600
+    assert days[0].suggested_rest_break_count == 1
+    assert days[0].suggested_rest_break_minutes == 15
+    assert days[0].activity_duration_seconds is None
+
+
+def test_geoapify_route_adapter_maps_rate_limit_and_timeout():
+    def rate_limited(request):
+        if request.url.path == "/v1/geocode/search":
+            return httpx.Response(200, json={"results": [{"lat": 12.3, "lon": 76.4}]})
+        return httpx.Response(429)
+
+    client = httpx.Client(transport=httpx.MockTransport(rate_limited))
+    provider = GeoapifyRoutingProvider("route-test-key", client=client)
+    a = RouteWaypoint(name="A", latitude=12.3, longitude=76.4, stop_type="origin")
+    b = RouteWaypoint(name="B", latitude=12.4, longitude=76.5, stop_type="end")
+    with pytest.raises(RouteRateLimitError):
+        provider.route([a, b])
+
+    def timeout(request):
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    timed_out = GeoapifyRoutingProvider("route-test-key", client=httpx.Client(transport=httpx.MockTransport(timeout)))
+    with pytest.raises(RouteTimeoutError):
+        timed_out.geocode("Mysuru", stop_type="origin")
+
+
+def test_geoapify_route_adapter_and_planner_report_missing_routes_explicitly():
+    client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"results": []})))
+    provider = GeoapifyRoutingProvider("route-test-key", client=client)
+    a = RouteWaypoint(name="A", latitude=12.3, longitude=76.4, stop_type="origin")
+    b = RouteWaypoint(name="B", latitude=12.4, longitude=76.5, stop_type="end")
+    with pytest.raises(RouteNoPathError):
+        provider.route([a, b])
+
+    class UnresolvedProvider:
+        provider_name = "geoapify"
+
+        def geocode(self, location, *, stop_type="mandatory"):
+            return None
+
+        def route(self, waypoints):
+            raise AssertionError("Routing must not run when the origin cannot be resolved")
+
+    result = RoutePlanningService(UnresolvedProvider()).plan(
+        origin="Nowhere", end_location=None, attraction_candidates=[], mandatory_stops=[],
+        requested_days=1, max_driving_hours_per_day=4,
+    )
+    assert result.status == "unavailable"
+    assert result.feasibility_status == "unknown"
+    assert "could not resolve the starting location" in result.reason
 
 
 def test_open_meteo_adapter_returns_validated_forecasts():
