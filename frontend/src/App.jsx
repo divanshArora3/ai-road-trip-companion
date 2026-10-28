@@ -58,7 +58,7 @@ export default function App() {
       <nav className="nav">
         <div className="brand-mark">R</div>
         <div className="brand">roadwise<span> / AI trip companion</span></div>
-        <div className="status"><i /> {['google_places', 'openstreetmap'].includes(result?.data_mode) ? 'LIVE PLACE RESULTS' : 'PLANNING PREVIEW'}</div>
+        <div className="status"><i /> {['google_places', 'openstreetmap', 'geoapify'].includes(result?.data_mode) ? 'LIVE PLACE RESULTS' : 'PLANNING PREVIEW'}</div>
       </nav>
 
       <section className="hero">
@@ -162,7 +162,7 @@ function TripResult({ result }) {
               {place.address && <p>{place.address}</p>}
               {place.rating != null && <p>Rating: {place.rating}/5 ({place.user_rating_count ?? 'count unavailable'} ratings)</p>}
               {place.latitude != null && place.longitude != null && <p>Coordinates: {place.latitude}, {place.longitude}</p>}
-              {place.source_url && <a href={place.source_url} target="_blank" rel="noreferrer">View source: {place.provider === 'google_places' ? 'Google Maps' : place.provider === 'openstreetmap' ? 'OpenStreetMap' : place.provider}</a>}
+              {place.source_url && <a href={place.source_url} target="_blank" rel="noreferrer">View source: {place.provider === 'google_places' ? 'Google Maps' : place.provider === 'openstreetmap' ? 'OpenStreetMap' : place.provider === 'geoapify' ? 'OpenStreetMap / Geoapify' : place.provider}</a>}
               {place.attributions?.map(item => <p key={item.provider}>{item.provider_uri ? <a href={item.provider_uri} target="_blank" rel="noreferrer">{item.provider}</a> : item.provider}</p>)}
               <small>Retrieved {new Date(place.retrieved_at).toLocaleString()}</small>
             </div>

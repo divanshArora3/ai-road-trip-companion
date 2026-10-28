@@ -46,14 +46,16 @@ def validate_request(state: dict) -> dict:
 def research_destinations(state: dict) -> dict:
     req = state["request"]
     places_provider = get_places_provider(
-        settings.places_provider.strip().lower(), settings.google_places_api_key
+        settings.places_provider.strip().lower(),
+        settings.google_places_api_key,
+        settings.geoapify_api_key,
     )
     places = places_provider.search(place_queries(req["origin"], req["interests"]), max_results=10)
     if not places:
         raise PlacesNoResultsError("No matching places were returned by the configured provider.")
     destinations = [place.model_dump(mode="json") for place in places]
     # Keep live provider results grounded, linked, and out of model-generated claims.
-    if places_provider.provider_name in ("google_places", "openstreetmap"):
+    if places_provider.provider_name in ("google_places", "openstreetmap", "geoapify"):
         return {"destinations": destinations, "data_mode": places_provider.provider_name}
 
     provider = settings.llm_provider.strip().lower()
@@ -139,7 +141,7 @@ def build_itinerary(state: dict) -> dict:
     destinations = state["destinations"]
     selected = destinations[0]
     provider = settings.llm_provider.strip().lower()
-    if state.get("data_mode") in ("google_places", "openstreetmap"):
+    if state.get("data_mode") in ("google_places", "openstreetmap", "geoapify"):
         generated_days = [
             GeneratedDay(
                 day=day_number,
@@ -180,7 +182,7 @@ def build_itinerary(state: dict) -> dict:
     for generated_day in generated_days:
         day_number = generated_day.day
         if day_number == 1:
-            is_live_places = state.get("data_mode") in ("google_places", "openstreetmap")
+            is_live_places = state.get("data_mode") in ("google_places", "openstreetmap", "geoapify")
             stops = [
                 {
                     "name": "Destination research" if is_live_places else selected["name"],
@@ -198,14 +200,14 @@ def build_itinerary(state: dict) -> dict:
                     "name": f"Return to {req['origin']}",
                     "reason": generated_day.plan,
                     "estimated_drive_hours_from_previous": selected.get("one_way_drive_hours"),
-                    "estimated_cost_inr": None if state.get("data_mode") in ("google_places", "openstreetmap") else 0,
+                    "estimated_cost_inr": None if state.get("data_mode") in ("google_places", "openstreetmap", "geoapify") else 0,
                     "data_status": data_status,
                 }
             ]
             title = generated_day.title
             drive_hours = selected.get("one_way_drive_hours")
         else:
-            is_live_places = state.get("data_mode") in ("google_places", "openstreetmap")
+            is_live_places = state.get("data_mode") in ("google_places", "openstreetmap", "geoapify")
             stops = [
                 {
                     "name": "Destination research" if is_live_places else f"{selected['name']} local exploration",
@@ -266,8 +268,12 @@ def format_response(state: dict) -> dict:
     warnings = []
     if state.get("data_mode") == "groq_demo":
         warnings.append("AI mode: destination ranking and itinerary text were generated from mock place results and trip data.")
-    elif state.get("data_mode") in ("google_places", "openstreetmap"):
-        provider_name = "OpenStreetMap" if state.get("data_mode") == "openstreetmap" else "Google Places"
+    elif state.get("data_mode") in ("google_places", "openstreetmap", "geoapify"):
+        provider_name = {
+            "openstreetmap": "OpenStreetMap",
+            "geoapify": "Geoapify and OpenStreetMap",
+            "google_places": "Google Places",
+        }[state.get("data_mode")]
         warnings.extend([
             f"Place names, coordinates, available metadata, and links are returned by {provider_name}; no route distance or drive time is verified.",
             "Live place results are returned with source links and are not sent to the Groq model.",
@@ -280,7 +286,7 @@ def format_response(state: dict) -> dict:
     warnings.extend(state.get("issues", []))
     summary = (
         f"Draft {req['duration_days']}-day trip from {req['origin']}."
-        if state.get("data_mode") in ("google_places", "openstreetmap")
+        if state.get("data_mode") in ("google_places", "openstreetmap", "geoapify")
         else f"Draft {req['duration_days']}-day trip from {req['origin']} focused on {destination['name']}."
     )
     return {

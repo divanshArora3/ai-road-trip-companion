@@ -7,6 +7,7 @@ from app.agents import nodes
 from app.agents.graph import build_trip_graph
 from app.main import app
 from app.services.places import (
+    GeoapifyPlacesProvider,
     GooglePlacesProvider,
     MockPlacesProvider,
     OpenStreetMapProvider,
@@ -119,6 +120,72 @@ def test_openstreetmap_adapter_maps_overpass_rate_limit():
     client = httpx.Client(transport=httpx.MockTransport(respond))
     with pytest.raises(PlacesRateLimitError):
         OpenStreetMapProvider(client=client).search(["tourist attractions near Mysuru"])
+
+
+def test_geoapify_adapter_geocodes_origin_and_returns_validated_places():
+    def respond(request):
+        assert request.headers["x-api-key"] == "geo-test-key"
+        if request.url.path == "/v1/geocode/search":
+            assert request.url.params["text"] == "Mysuru"
+            return httpx.Response(200, json={"results": [{"lat": 12.3, "lon": 76.4}]})
+        assert request.url.path == "/v2/places"
+        assert request.url.params["categories"] == GeoapifyPlacesProvider.categories
+        assert request.url.params["filter"] == "circle:76.4,12.3,50000"
+        return httpx.Response(200, json={"features": [{
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [76.41, 12.31]},
+            "properties": {
+                "place_id": "geo-place-1",
+                "name": "Hill Viewpoint",
+                "lat": 12.31,
+                "lon": 76.41,
+                "formatted": "Hill Viewpoint, Mysuru",
+                "categories": ["tourism.attraction.viewpoint"],
+                "website": "https://example.org",
+                "datasource": {"raw": {"osm_type": "n", "osm_id": 77}},
+            },
+        }]})
+
+    client = httpx.Client(transport=httpx.MockTransport(respond))
+    places = GeoapifyPlacesProvider("geo-test-key", client=client).search(
+        ["tourist attractions near Mysuru"], max_results=10
+    )
+
+    assert len(places) == 1
+    assert places[0].provider == "geoapify"
+    assert places[0].name == "Hill Viewpoint"
+    assert (places[0].latitude, places[0].longitude) == (12.31, 76.41)
+    assert places[0].types == ["tourism.attraction.viewpoint"]
+    assert str(places[0].source_url) == "https://www.openstreetmap.org/node/77"
+    assert [item.provider for item in places[0].attributions] == [
+        "Powered by Geoapify", "© OpenStreetMap contributors"
+    ]
+    assert places[0].retrieved_at is not None
+
+
+def test_geoapify_adapter_requires_key_and_handles_empty_and_rate_limit():
+    from app.services.places import PlacesProviderError
+
+    with pytest.raises(PlacesProviderError, match="GEOAPIFY_API_KEY"):
+        GeoapifyPlacesProvider("")
+
+    empty = httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"results": []})
+    ))
+    assert GeoapifyPlacesProvider("geo-test-key", client=empty).search(
+        ["tourist attractions near Nowhere"]
+    ) == []
+
+    def limited(request):
+        if request.url.path == "/v1/geocode/search":
+            return httpx.Response(200, json={"results": [{"lat": 12.3, "lon": 76.4}]})
+        return httpx.Response(429)
+
+    client = httpx.Client(transport=httpx.MockTransport(limited))
+    with pytest.raises(PlacesRateLimitError):
+        GeoapifyPlacesProvider("geo-test-key", client=client).search(
+            ["tourist attractions near Mysuru"]
+        )
 
 
 def test_open_meteo_adapter_returns_validated_forecasts():

@@ -167,6 +167,117 @@ class GooglePlacesProvider:
         )
 
 
+class GeoapifyPlacesProvider:
+    """Geoapify geocoding and Places APIs for live nearby attraction research."""
+
+    provider_name = "geoapify"
+    geocoding_endpoint = "https://api.geoapify.com/v1/geocode/search"
+    places_endpoint = "https://api.geoapify.com/v2/places"
+    categories = "tourism,entertainment,natural,leisure,national_park"
+
+    def __init__(self, api_key: str, *, timeout_seconds: float = 10.0, client: httpx.Client | None = None):
+        if not api_key:
+            raise PlacesProviderError("GEOAPIFY_API_KEY is required for PLACES_PROVIDER=geoapify.")
+        self.api_key = api_key
+        self.timeout_seconds = timeout_seconds
+        self.client = client or httpx.Client(timeout=timeout_seconds)
+
+    def search(self, queries: list[str], *, max_results: int = 10) -> list[PlaceResult]:
+        if not queries or max_results <= 0:
+            return []
+        retrieved_at = datetime.now(timezone.utc)
+        headers = {"x-api-key": self.api_key}
+        try:
+            origin = queries[0].split(" near ")[-1].strip()
+            geocoded = self.client.get(
+                self.geocoding_endpoint,
+                params={"text": origin, "format": "json", "limit": 1},
+                headers=headers,
+                timeout=self.timeout_seconds,
+            )
+            self._raise_for_response(geocoded, "geocoding")
+            geocoded_results = geocoded.json().get("results", [])
+            if not geocoded_results:
+                return []
+            location = geocoded_results[0]
+            latitude, longitude = float(location["lat"]), float(location["lon"])
+            places_response = self.client.get(
+                self.places_endpoint,
+                params={
+                    "categories": self.categories,
+                    "filter": f"circle:{longitude},{latitude},50000",
+                    "bias": f"proximity:{longitude},{latitude}",
+                    "limit": min(max_results, 20),
+                    "lang": "en",
+                },
+                headers=headers,
+                timeout=self.timeout_seconds,
+            )
+            self._raise_for_response(places_response, "places")
+            results: list[PlaceResult] = []
+            seen: set[str] = set()
+            for feature in places_response.json().get("features", []):
+                props = feature.get("properties") or {}
+                geometry = feature.get("geometry") or {}
+                coordinates = geometry.get("coordinates") or []
+                lat = props.get("lat", coordinates[1] if len(coordinates) > 1 else None)
+                lon = props.get("lon", coordinates[0] if coordinates else None)
+                name = props.get("name") or props.get("address_line1")
+                if not name or lat is None or lon is None:
+                    continue
+                place_id = props.get("place_id")
+                unique_key = place_id or f"{name}:{lat}:{lon}"
+                if unique_key in seen:
+                    continue
+                seen.add(unique_key)
+                categories = props.get("categories") or []
+                datasource = props.get("datasource") or {}
+                raw = datasource.get("raw") or {}
+                osm_type, osm_id = raw.get("osm_type"), raw.get("osm_id")
+                osm_type = {"n": "node", "w": "way", "r": "relation"}.get(osm_type, osm_type)
+                source_url = (
+                    f"https://www.openstreetmap.org/{osm_type}/{osm_id}"
+                    if osm_type and osm_id
+                    else f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=16/{lat}/{lon}"
+                )
+                website = props.get("website") or raw.get("website")
+                results.append(PlaceResult(
+                    provider=self.provider_name,
+                    provider_id=place_id,
+                    name=str(name),
+                    latitude=lat,
+                    longitude=lon,
+                    address=props.get("formatted"),
+                    primary_type=categories[0] if categories else None,
+                    types=categories,
+                    website_url=website,
+                    source_url=source_url,
+                    attributions=[
+                        PlaceAttribution(provider="Powered by Geoapify", provider_uri="https://www.geoapify.com/"),
+                        PlaceAttribution(provider="© OpenStreetMap contributors", provider_uri="https://www.openstreetmap.org/copyright"),
+                    ],
+                    retrieved_at=retrieved_at,
+                    data_status="provider_result",
+                ))
+                if len(results) >= max_results:
+                    break
+            return results
+        except httpx.TimeoutException as exc:
+            raise PlacesTimeoutError("Geoapify place research timed out.") from exc
+        except PlacesProviderError:
+            raise
+        except httpx.HTTPStatusError as exc:
+            raise PlacesProviderError(f"Geoapify returned HTTP {exc.response.status_code}.") from exc
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            raise PlacesProviderError("Geoapify returned an unreadable response.") from exc
+
+    @staticmethod
+    def _raise_for_response(response: httpx.Response, api: str) -> None:
+        if response.status_code == 429:
+            raise PlacesRateLimitError(f"Geoapify {api} rate limit reached.")
+        response.raise_for_status()
+
+
 class OpenStreetMapProvider:
     """Keyless OSM search via Nominatim geocoding and public Overpass API."""
 
@@ -254,14 +365,16 @@ class OpenStreetMapProvider:
             raise PlacesProviderError("OpenStreetMap returned an unreadable response.") from exc
 
 
-def get_places_provider(provider: str, api_key: str) -> PlacesProvider:
+def get_places_provider(provider: str, api_key: str = "", geoapify_api_key: str = "") -> PlacesProvider:
     if provider == "google":
         return GooglePlacesProvider(api_key)
+    if provider == "geoapify":
+        return GeoapifyPlacesProvider(geoapify_api_key)
     if provider == "mock":
         return MockPlacesProvider()
     if provider in ("osm", "openstreetmap"):
         return OpenStreetMapProvider()
-    raise PlacesProviderError("PLACES_PROVIDER must be 'mock', 'osm', or 'google'.")
+    raise PlacesProviderError("PLACES_PROVIDER must be 'mock', 'osm', 'google', or 'geoapify'.")
 
 
 def place_queries(origin: str, interests: list[str]) -> list[str]:
