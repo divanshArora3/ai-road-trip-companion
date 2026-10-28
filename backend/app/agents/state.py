@@ -67,6 +67,13 @@ class TripState(TypedDict, total=False):
     verification_decision: Literal["revise_route", "revise_budget", "revise_itinerary", "finish"]
     call_counts: CallCounts
     failure_messages: list[str]
+    recalculation_steps: list[str]
+    modification_summary: dict[str, Any]
+    existing_destinations: list[dict[str, Any]]
+    exclude_destination_names: list[str]
+    destination_replacement_index: int
+    research_query_hint: str
+    weather_alternative_day: int
 
 
 class TripUpdate(TypedDict, total=False):
@@ -91,3 +98,10 @@ class TripUpdate(TypedDict, total=False):
     verification_decision: Literal["revise_route", "revise_budget", "revise_itinerary", "finish"]
     call_counts: CallCounts
     failure_messages: list[str]
+    recalculation_steps: list[str]
+    modification_summary: dict[str, Any]
+    existing_destinations: list[dict[str, Any]]
+    exclude_destination_names: list[str]
+    destination_replacement_index: int
+    research_query_hint: str
+    weather_alternative_day: int

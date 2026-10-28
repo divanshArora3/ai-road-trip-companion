@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from pydantic import BaseModel, Field
 
 from app.config import settings
@@ -89,13 +89,34 @@ def research_destinations(state: TripState) -> TripUpdate:
             settings.google_places_api_key,
             settings.geoapify_api_key,
         )
-        places = places_provider.search(place_queries(req["origin"], req["interests"]), max_results=10)
+        queries = place_queries(req["origin"], req["interests"])
+        if state.get("research_query_hint"):
+            queries.append(f"{state['research_query_hint']} near {req['origin']}")
+        places = places_provider.search(queries, max_results=10)
         if not places:
             raise PlacesNoResultsError("No matching places were returned by the configured provider.")
     except Exception as exc:
         reason = str(exc) if isinstance(exc, PlacesNoResultsError) else "Destination provider failed; no live destination facts are available."
+        if state.get("existing_destinations"):
+            return {"destinations": state.get("existing_destinations", []), "data_mode": state.get("data_mode", "unavailable"), "failure_messages": [*failures, reason], "call_counts": counts}
         return {"destinations": [], "data_mode": "unavailable", "failure_messages": [*failures, reason], "call_counts": counts}
     destinations = [place.model_dump(mode="json") for place in places]
+    excluded = {name.casefold() for name in state.get("exclude_destination_names", [])}
+    if excluded:
+        destinations = [item for item in destinations if item.get("name", "").casefold() not in excluded]
+    replacement_index = state.get("destination_replacement_index")
+    if replacement_index is not None:
+        previous = list(state.get("existing_destinations", []))
+        if not destinations or replacement_index >= len(previous):
+            return {
+                "destinations": previous,
+                "data_mode": state.get("data_mode", places_provider.provider_name),
+                "failure_messages": [*failures, "No distinct researched destination was available to replace the requested stop."],
+                "call_counts": counts,
+            }
+        previous[replacement_index] = destinations[0]
+        destinations = previous
+        return {"destinations": destinations, "data_mode": places_provider.provider_name, "call_counts": counts}
     # Keep live provider results grounded, linked, and out of model-generated claims.
     if places_provider.provider_name in ("google_places", "openstreetmap", "geoapify"):
         return {"destinations": destinations, "data_mode": places_provider.provider_name, "call_counts": counts}
@@ -298,6 +319,7 @@ def build_itinerary(state: TripState) -> TripUpdate:
                 "activity_duration_hours": None,
                 "activity_time_status": "not_estimated",
             })
+        _add_weather_alternative(days, state)
         return {"itinerary": days}
     if selected is None:
         return {"itinerary": [{
@@ -429,7 +451,36 @@ def build_itinerary(state: TripState) -> TripUpdate:
         update["call_counts"] = counts
     if failures != state.get("failure_messages", []):
         update["failure_messages"] = failures
+    _add_weather_alternative(days, state)
+    update["itinerary"] = days
     return update
+
+
+def _add_weather_alternative(days: list[dict], state: TripState) -> None:
+    target_day = state.get("weather_alternative_day")
+    if not target_day:
+        return
+    weather = state.get("weather") or {}
+    forecast = weather.get("daily", [])
+    req = state["request"]
+    start_date = req.get("start_date")
+    if isinstance(start_date, str):
+        start_date = date.fromisoformat(start_date)
+    forecast_date = (start_date + timedelta(days=target_day - 1)).isoformat() if start_date else None
+    day_forecast = next((item for item in forecast if item.get("date") == forecast_date), None)
+    probability = day_forecast.get("precipitation_probability_max") if day_forecast else None
+    prefix = f"The weather provider estimates up to {probability:g}% precipitation probability for this date. " if probability is not None else "No usable provider forecast is available for this date. "
+    backup = {
+        "name": "Weather contingency",
+        "reason": prefix + "If rain occurs, consider a sheltered activity or shorten outdoor stops. No specific indoor venue has been verified.",
+        "estimated_drive_hours_from_previous": None,
+        "estimated_cost_inr": None,
+        "data_status": "weather_contingency_suggestion",
+        "mandatory": False,
+    }
+    for day in days:
+        if day.get("day") == target_day:
+            day.setdefault("stops", []).append(backup)
 
 
 def _json_trip_request(request: dict) -> dict:
@@ -526,7 +577,7 @@ def verify_plan(state: TripState) -> TripUpdate:
         validation_status = "unresolved"
         issues.extend(f["action"] for f in findings if f["category"] == "hard" and f["status"] in ("failed", "unverified") and f["action"] and f["action"] not in issues)
     else:
-        validation_status = "revised" if revisions else "passed"
+        validation_status = "revised" if state.get("revision_count", 0) > 0 else "passed"
     validation: PlanValidation = {
         "status": validation_status,
         "constraints": findings,
@@ -545,7 +596,8 @@ def revise_route(state: TripState) -> TripUpdate:
     else:
         reason = "Rechecked the route with only hard-required waypoints; no optional stops were available to remove, so any remaining violation will be reported unresolved."
     revisions.append(reason)
-    return {"route_revision_mode": "mandatory_only", "route_revision_count": state.get("route_revision_count", 0) + 1, "revision_count": state.get("revision_count", 0) + 1, "revision_history": revisions}
+    summary = _add_recalculated_steps(state, ["route_planning", "budget_calculation", "itinerary_generation"])
+    return {"route_revision_mode": "mandatory_only", "route_revision_count": state.get("route_revision_count", 0) + 1, "revision_count": state.get("revision_count", 0) + 1, "revision_history": revisions, **({"modification_summary": summary} if summary else {})}
 
 
 def revise_budget(state: TripState) -> TripUpdate:
@@ -553,13 +605,27 @@ def revise_budget(state: TripState) -> TripUpdate:
     req["activities_allowance_inr_per_person_per_day"] = 0
     revisions = list(state.get("revision_history", []))
     revisions.append("Set the estimate-only activity allowance to ₹0/person/day and asked itinerary generation to favor free activities; user-entered amounts were not changed.")
-    return {"request": req, "budget_revision_count": state.get("budget_revision_count", 0) + 1, "revision_count": state.get("revision_count", 0) + 1, "revision_history": revisions}
+    steps = list(state.get("recalculation_steps", []))
+    if "recalculation_steps" in state and "itinerary_generation" not in steps:
+        steps.append("itinerary_generation")
+    summary = _add_recalculated_steps(state, ["itinerary_generation"])
+    return {"request": req, "budget_revision_count": state.get("budget_revision_count", 0) + 1, "revision_count": state.get("revision_count", 0) + 1, "revision_history": revisions, "recalculation_steps": steps, **({"modification_summary": summary} if summary else {})}
 
 
 def revise_itinerary(state: TripState) -> TripUpdate:
     revisions = list(state.get("revision_history", []))
     revisions.append("The independent verifier found a day-count mismatch; regenerated the itinerary against the requested trip duration.")
-    return {"itinerary_revision_count": state.get("itinerary_revision_count", 0) + 1, "revision_count": state.get("revision_count", 0) + 1, "revision_history": revisions}
+    summary = _add_recalculated_steps(state, ["itinerary_generation"])
+    return {"itinerary_revision_count": state.get("itinerary_revision_count", 0) + 1, "revision_count": state.get("revision_count", 0) + 1, "revision_history": revisions, **({"modification_summary": summary} if summary else {})}
+
+
+def _add_recalculated_steps(state: TripState, added_steps: list[str]) -> dict | None:
+    summary = state.get("modification_summary")
+    if not summary:
+        return None
+    order = ["destination_research", "route_planning", "weather_forecast", "budget_calculation", "itinerary_generation", "verification"]
+    steps = set(summary.get("recalculated_steps", [])) | set(added_steps)
+    return {**summary, "recalculated_steps": [step for step in order if step in steps]}
 
 
 def format_response(state: TripState) -> TripUpdate:
@@ -621,6 +687,11 @@ def format_response(state: TripState) -> TripUpdate:
             "destinations": state["destinations"],
             "weather": state.get("weather") or unavailable_weather().model_dump(mode="json"),
             "route": route,
+            "request_snapshot": {
+                **{key: value for key, value in req.items() if not key.startswith("_")},
+                "provided_fields": req.get("_provided_fields", []),
+            },
+            "modification_summary": state.get("modification_summary"),
             "hard_requirements": state.get("hard_requirements", []),
             "preferences": state.get("preferences", []),
             "validation": state.get("validation", {

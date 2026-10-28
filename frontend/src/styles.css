@@ -59,6 +59,9 @@ small { display: block; margin-top: 6px; font-size: 10px; color: #8a8e84; font-w
 .stop strong { font-size: 12px; font-weight: 600; }
 .stop span { font-size: 11px; color: #7b8077; line-height: 1.5; }
 .warnings { margin-top: 22px; background: #faf5e9; padding: 15px; border-radius: 7px; }
+.modify-form { margin-top: 24px; border: 1px solid #e5e7dc; border-radius: 8px; padding: 16px; }
+.modify-form h3 { margin: 0 0 12px; font-size: 14px; }
+.modify-form textarea { min-height: 78px; resize: vertical; font: inherit; }
 .warnings h3 { font-size: 12px; margin: 0 0 8px; }
 .warnings p { font-size: 10px; line-height: 1.6; color: #786f5e; margin: 5px 0; }
 .error-box { background: #fff1eb; padding: 20px; border-radius: 8px; color: #8d432d; }

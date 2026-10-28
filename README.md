@@ -37,6 +37,12 @@ flowchart TD
 
 Retry limits are fixed: at most two revisions total, one route retry, one estimate-only budget retry, two live route-planning node operations, three model calls, and five provider-operation nodes per request, with a LangGraph recursion limit of 20 as a final guard. Provider operations are counted at workflow-operation level; a route-plan operation can contain multiple Geoapify geocoding requests for its bounded waypoint list. Provider failures produce unavailable provider results; model ranking or itinerary failures fall back to deterministic candidate order or template prose with an advisory. Empty destination results do not silently switch to mock destinations. Provider failures, unavailable data, and exhausted retry budgets end as structured unresolved findings instead of exceptions or infinite loops.
 
+## Refine an existing trip
+
+Plans are saved in a local SQLite database (`backend/data/trips.sqlite3` by default) and returned with a stable `trip_id`. `GET /api/trips/{trip_id}` reloads the saved plan. The frontend remembers the current ID and restores the plan after a refresh. Its **Refine this trip** form sends only that ID and the requested change text to `POST /api/trips/modify`; the backend loads the saved plan, converts the text into a Pydantic-validated modification, and updates the same database row after successful recalculation. It preserves unchanged constraints, returns a clarification question without changing the saved plan when the edit is ambiguous or contradictory, and includes the applied changes and recalculated nodes in the result. Set `TRIP_STORE_PATH` to use a different SQLite file.
+
+Budget edits rerun only deterministic budget calculation and verification unless the new limit triggers an estimate-only activity-cost revision, in which case the itinerary is refreshed too. Driving-limit edits rerun routing, budget, itinerary, and verification. Destination or interest edits rerun research, routing, weather, budget, itinerary, and verification. A weather contingency refreshes weather and the itinerary for the named day; when no forecast or indoor venue is verified, the plan says so and gives only a general sheltered-activity suggestion. No booking or other external action is performed.
+
 ## Requirements
 - Python 3.11+
 - Node.js 20+
@@ -106,7 +112,9 @@ After installing backend requirements, set `LLM_PROVIDER=groq` and `GROQ_API_KEY
 
 ## API
 - `GET /api/health`
+- `GET /api/trips/{trip_id}`
 - `POST /api/trips/plan`
+- `POST /api/trips/modify`
 
 Example request:
 ```json

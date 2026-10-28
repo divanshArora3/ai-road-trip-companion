@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 const API = 'http://127.0.0.1:8000/api/trips/plan'
+const MODIFY_API = 'http://127.0.0.1:8000/api/trips/modify'
+const GET_TRIP_API = 'http://127.0.0.1:8000/api/trips/'
 
 export default function App() {
   const costInputFields = [
@@ -30,8 +32,27 @@ export default function App() {
   })
   const [result, setResult] = useState(null)
   const [editedCostFields, setEditedCostFields] = useState([])
+  const [modificationText, setModificationText] = useState('')
+  const [modificationNotice, setModificationNotice] = useState('')
+  const [modifying, setModifying] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    const tripId = window.localStorage.getItem('roadwise_trip_id')
+    if (!tripId) return
+    fetch(`${GET_TRIP_API}${encodeURIComponent(tripId)}`)
+      .then(async response => {
+        if (response.status === 404) {
+          window.localStorage.removeItem('roadwise_trip_id')
+          return null
+        }
+        if (!response.ok) throw new Error('Could not restore your saved trip.')
+        return response.json()
+      })
+      .then(savedTrip => { if (savedTrip) setResult(savedTrip) })
+      .catch(error => setError(`${error.message} Check that the FastAPI backend is running on port 8000.`))
+  }, [])
 
   function update(key, value) {
     setForm(prev => ({ ...prev, [key]: value }))
@@ -43,6 +64,7 @@ export default function App() {
     setLoading(true)
     setError('')
     setResult(null)
+    setModificationNotice('')
     const payload = {
       ...form,
       duration_days: Number(form.duration_days),
@@ -73,10 +95,39 @@ export default function App() {
       const data = await response.json()
       if (!response.ok) throw new Error(data.detail || 'Could not plan this trip.')
       setResult(data)
+      window.localStorage.setItem('roadwise_trip_id', data.trip_id)
     } catch (e) {
       setError(`${e.message}. Check that the FastAPI backend is running on port 8000.`)
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function submitModification(event) {
+    event.preventDefault()
+    if (!result) return
+    setModifying(true)
+    setModificationNotice('')
+    try {
+      const response = await fetch(MODIFY_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trip_id: result.trip_id, modification: modificationText })
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.detail || 'Could not modify this trip.')
+      if (data.clarification_required) {
+        setModificationNotice(data.clarification_question)
+      } else {
+        setResult(data.trip)
+        window.localStorage.setItem('roadwise_trip_id', data.trip.trip_id)
+        setModificationText('')
+        setModificationNotice(`Updated: ${data.changes.join(' ')} Recalculated: ${data.recalculated_steps.join(', ')}.`)
+      }
+    } catch (e) {
+      setModificationNotice(`${e.message}. Check that the FastAPI backend is running on port 8000.`)
+    } finally {
+      setModifying(false)
     }
   }
 
@@ -193,7 +244,7 @@ export default function App() {
             </div>
           )}
           {error && <div className="error-box"><h3>We couldn't create the plan</h3><p>{error}</p></div>}
-          {result && <TripResult result={result} />}
+          {result && <TripResult result={result} modificationText={modificationText} setModificationText={setModificationText} modificationNotice={modificationNotice} onModify={submitModification} modifying={modifying} />}
         </section>
       </section>
       <footer><span>ROADWISE / BUILD 0.1</span><span>PLAN WITH INTENTION. TRAVEL WITH CURIOSITY.</span></footer>
@@ -201,12 +252,13 @@ export default function App() {
   )
 }
 
-function TripResult({ result }) {
+function TripResult({ result, modificationText, setModificationText, modificationNotice, onModify, modifying }) {
   const money = value => value == null ? 'Unavailable' : new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(value)
   return (
     <div className="trip-result">
       <p className="eyebrow">02 / YOUR DRAFT PLAN</p>
       <h2>{result.summary}</h2>
+      {result.modification_summary && <p className="form-footnote">Latest refinement: {result.modification_summary.changes.join(' ')} Recalculated: {result.modification_summary.recalculated_steps.join(', ')}.</p>}
       <div className="budget-card">
         <div><span>Estimated total</span><strong>{money(result.expenses.total_inr)}</strong></div>
         <span className={result.expenses.within_budget == null ? 'pill' : result.expenses.within_budget ? 'pill good' : 'pill bad'}>
@@ -280,6 +332,14 @@ function TripResult({ result }) {
         {result.validation.revision_history.map((item, index) => <p key={`revision-${index}`}><strong>Revision {index + 1}:</strong> {item}</p>)}
         <small>Workflow operations — provider: {result.validation.call_counts.provider_operations ?? 0}, route plans: {result.validation.call_counts.route_plans ?? 0}, model: {result.validation.call_counts.model_calls ?? 0}</small>
       </div>
+      <form className="modify-form" onSubmit={onModify}>
+        <h3>Refine this trip</h3>
+        <label>Describe a change
+          <textarea value={modificationText} onChange={event => setModificationText(event.target.value)} placeholder="Reduce the budget to ₹9,000, add photography spots, or suggest a rain alternative for day two." minLength="3" maxLength="1000" required />
+        </label>
+        <button className="primary-btn" disabled={modifying}>{modifying ? 'Updating trip…' : 'Update this trip'}</button>
+        {modificationNotice && <p role="status" className="form-footnote">{modificationNotice}</p>}
+      </form>
       <div className="warnings">
         <h3>Planning notes</h3>
         {result.warnings.map((warning, i) => <p key={i}>• {warning}</p>)}

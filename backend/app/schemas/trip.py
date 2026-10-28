@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Any
 from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 from app.services.places import PlaceResult
@@ -108,6 +109,7 @@ class ItineraryDay(BaseModel):
 
 
 class TripPlanResponse(BaseModel):
+    trip_id: str
     summary: str
     origin: str
     start_date: date
@@ -123,4 +125,19 @@ class TripPlanResponse(BaseModel):
     weather: WeatherResult
     route: RoutePlan
     validation: PlanValidation
+    request_snapshot: dict[str, Any]
+    modification_summary: dict[str, Any] | None = None
     data_mode: str = "demo"
+
+
+class TripModificationRequest(BaseModel):
+    trip_id: str = Field(min_length=8, max_length=64)
+    modification: str = Field(min_length=3, max_length=1000)
+
+
+class TripModificationResult(BaseModel):
+    clarification_required: bool
+    clarification_question: str | None = None
+    trip: TripPlanResponse | None = None
+    changes: list[str] = Field(default_factory=list)
+    recalculated_steps: list[str] = Field(default_factory=list)

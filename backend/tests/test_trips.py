@@ -34,6 +34,10 @@ def test_plan_trip_returns_demo_plan_with_expected_contract():
     assert len(plan["itinerary"]) == 3
     assert plan["expenses"]["total_inr"] > 0
     assert any("Demo mode" in warning for warning in plan["warnings"])
+    assert plan["trip_id"]
+    saved = client.get(f"/api/trips/{plan['trip_id']}")
+    assert saved.status_code == 200
+    assert saved.json()["trip_id"] == plan["trip_id"]
 
 
 def test_plan_trip_reports_past_date_as_warning_and_still_returns_plan():

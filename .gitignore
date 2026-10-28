@@ -5,4 +5,7 @@ __pycache__/
 .pytest_cache/
 node_modules/
 dist/
+backend/data/*.sqlite3
+backend/data/*.sqlite3-shm
+backend/data/*.sqlite3-wal
 .DS_Store
