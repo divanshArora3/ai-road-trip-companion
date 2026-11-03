@@ -73,6 +73,12 @@ npm run dev
 ```
 Open the local URL printed by Vite.
 
+## Frontend planning experience
+
+The responsive planner displays the saved trip summary, day-by-day activities, provider route distance and driving time, cost categories and remaining budget, data sources, warnings, and verifier findings. The planning screen's status list is driven by actual LangGraph node start/completion events from `POST /api/trips/plan/stream`; it does not simulate workflow stages. The standard `POST /api/trips/plan` endpoint remains available for non-streaming clients.
+
+Saved trips can be restored by their `trip_id` in the header or from the browser's last-used trip. Refinements update the saved trip, and its revision history can be reviewed in the result. The map displays only coordinates returned by destination/route providers. When `GEOAPIFY_API_KEY` is configured, Geoapify raster tiles are proxied by the backend so the key is not sent to the browser; otherwise the UI explains why the map is unavailable. Markers show provider-returned locations. The route API does not supply road geometry, so the map does not draw an invented route line. Geoapify and OpenStreetMap attribution is shown with the tiles. See [Geoapify Map Tiles documentation](https://apidocs.geoapify.com/docs/maps/).
+
 ## Optional LLM mode
 The default `LLM_PROVIDER=mock` mode needs no API key. To use Groq for ranking mock place examples and drafting their itinerary text, set `LLM_PROVIDER=groq`, `GROQ_API_KEY`, and optionally `GROQ_MODEL` in `backend/.env`. The default model is `openai/gpt-oss-20b`. The model is called only by the backend. Live place-provider results are not sent to Groq. Outputs are validated with Pydantic.
 
@@ -120,7 +126,10 @@ After installing backend requirements, set `LLM_PROVIDER=groq` and `GROQ_API_KEY
 - `GET /api/trips/{trip_id}`
 - `GET /api/trips/{trip_id}/revisions` (saved prior plans and verification results for comparison)
 - `POST /api/trips/plan`
+- `POST /api/trips/plan/stream` (server-sent events for actual workflow node states, then the saved plan)
 - `POST /api/trips/modify`
+- `GET /api/maps/config`
+- `GET /api/maps/tiles/{z}/{x}/{y}.png` (Geoapify tile proxy; requires the backend key)
 
 Example request:
 ```json

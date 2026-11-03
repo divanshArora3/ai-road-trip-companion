@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.health import router as health_router
 from app.api.trips import router as trips_router
+from app.api.maps import router as maps_router
 from app.config import settings
 
 app = FastAPI(
@@ -20,6 +21,7 @@ app.add_middleware(
 
 app.include_router(health_router, prefix="/api")
 app.include_router(trips_router, prefix="/api")
+app.include_router(maps_router, prefix="/api")
 
 
 @app.get("/")

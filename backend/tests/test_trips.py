@@ -56,6 +56,16 @@ def test_successful_plan_is_persisted_as_normalized_trip_entities():
         assert session.scalar(select(func.count()).select_from(BudgetItem).where(BudgetItem.trip_id == trip_id)) == len(response.json()["expenses"]["categories"])
 
 
+def test_streamed_plan_emits_actual_workflow_stages_and_saved_response():
+    response = client.post("/api/trips/plan/stream", json=valid_request())
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert 'event: stage\ndata: {"node":"validate_request","state":"started"}' in response.text
+    assert 'event: stage\ndata: {"node":"destination_ranking","state":"completed"}' in response.text
+    assert "event: complete\ndata:" in response.text
+    assert '"trip_id"' in response.text
+
+
 def test_plan_trip_reports_past_date_as_warning_and_still_returns_plan():
     response = client.post(
         "/api/trips/plan",

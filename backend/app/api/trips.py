@@ -1,4 +1,7 @@
+import json
+
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy.exc import SQLAlchemyError
 from app.schemas.trip import TripPlanRequest, TripPlanResponse, TripModificationRequest, TripModificationResult, PlanRevisionRecord
 from app.agents.graph import build_trip_graph, build_trip_modification_graph
@@ -7,6 +10,10 @@ from app.services.places import PlacesNoResultsError, PlacesProviderError, Place
 from app.services.trip_store import get_trip, get_trip_revisions, save_trip
 
 router = APIRouter(prefix="/trips", tags=["trips"])
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, default=str, separators=(',', ':'))}\n\n"
 
 
 @router.post("/plan", response_model=TripPlanResponse)
@@ -33,6 +40,72 @@ def plan_trip(request: TripPlanRequest):
     except Exception as exc:
         # Avoid leaking internal exception details to API clients.
         raise HTTPException(status_code=500, detail="Trip planning failed. Check backend logs.") from exc
+
+
+@router.post("/plan/stream")
+def stream_plan_trip(request: TripPlanRequest):
+    """Stream actual LangGraph node starts/completions followed by the persisted plan."""
+    request_data = request.model_dump(mode="json")
+    request_data["_provided_fields"] = sorted(request.model_fields_set)
+
+    def events():
+        response_plan = None
+        active_node = None
+        try:
+            graph = build_trip_graph()
+            updates = graph.stream(
+                {"request": request_data, "issues": []},
+                config={"recursion_limit": 20},
+                stream_mode=["tasks", "updates"],
+            )
+            for mode, payload in updates:
+                if mode == "tasks":
+                    if "input" in payload:
+                        active_node = payload["name"]
+                        yield _sse("stage", {"node": payload["name"], "state": "started"})
+                    elif payload.get("error"):
+                        yield _sse("stage", {"node": payload["name"], "state": "failed"})
+                elif mode == "updates":
+                    for node, update in payload.items():
+                        if isinstance(update, dict) and update.get("response") is not None:
+                            response_plan = update["response"]
+                        yield _sse("stage", {"node": node, "state": "completed"})
+                        if node == active_node:
+                            active_node = None
+            if response_plan is None:
+                raise RuntimeError("Planning workflow finished without a response.")
+            stored = save_trip(response_plan)
+            yield _sse("complete", stored)
+        except PlacesNoResultsError as exc:
+            if active_node:
+                yield _sse("stage", {"node": active_node, "state": "failed"})
+            yield _sse("error", {"status": 404, "detail": str(exc)})
+        except PlacesRateLimitError as exc:
+            if active_node:
+                yield _sse("stage", {"node": active_node, "state": "failed"})
+            yield _sse("error", {"status": 503, "detail": str(exc)})
+        except PlacesTimeoutError as exc:
+            if active_node:
+                yield _sse("stage", {"node": active_node, "state": "failed"})
+            yield _sse("error", {"status": 504, "detail": str(exc)})
+        except PlacesProviderError as exc:
+            if active_node:
+                yield _sse("stage", {"node": active_node, "state": "failed"})
+            yield _sse("error", {"status": 502, "detail": str(exc)})
+        except SQLAlchemyError:
+            if active_node:
+                yield _sse("stage", {"node": active_node, "state": "failed"})
+            yield _sse("error", {"status": 503, "detail": "Trip database unavailable; plan was not saved."})
+        except Exception:
+            if active_node:
+                yield _sse("stage", {"node": active_node, "state": "failed"})
+            yield _sse("error", {"status": 500, "detail": "Trip planning failed. Check backend logs."})
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/modify", response_model=TripModificationResult)
