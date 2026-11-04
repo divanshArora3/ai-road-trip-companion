@@ -9,4 +9,5 @@ backend/data/*.sqlite3
 backend/data/*.sqlite3-shm
 backend/data/*.sqlite3-wal
 backend/data/*.jsonl
+backend/evaluations/current.json
 .DS_Store

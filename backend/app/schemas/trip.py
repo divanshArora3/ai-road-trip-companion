@@ -1,7 +1,7 @@
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Annotated
 from typing import Literal
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 from app.services.places import PlaceResult
 from app.services.routes import RoutePlan, RouteLeg
 from app.services.weather import WeatherResult
@@ -24,14 +24,16 @@ class PlanValidation(BaseModel):
 
 
 class TripPlanRequest(BaseModel):
-    origin: str = Field(min_length=2, max_length=120)
-    end_location: str | None = Field(default=None, min_length=2, max_length=120)
-    mandatory_stops: list[str] = Field(default_factory=list, max_length=10)
+    model_config = ConfigDict(extra="forbid")
+
+    origin: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    end_location: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)] | None = None
+    mandatory_stops: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]] = Field(default_factory=list, max_length=10)
     start_date: date
     duration_days: int = Field(ge=1, le=14)
     travelers: int = Field(ge=1, le=20)
     budget_inr: float = Field(gt=0, le=10_000_000)
-    interests: list[str] = Field(min_length=1, max_length=12)
+    interests: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]] = Field(min_length=1, max_length=12)
     max_driving_hours_per_day: float = Field(gt=0, le=12)
     vehicle_mileage_kmpl: float = Field(default=15, gt=1, le=100)
     fuel_price_inr_per_litre: float = Field(default=105, gt=0, le=1000)
@@ -131,8 +133,10 @@ class TripPlanResponse(BaseModel):
 
 
 class TripModificationRequest(BaseModel):
-    trip_id: str = Field(min_length=8, max_length=64)
-    modification: str = Field(min_length=3, max_length=1000)
+    model_config = ConfigDict(extra="forbid")
+
+    trip_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=64)]
+    modification: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
 
 
 class TripModificationResult(BaseModel):

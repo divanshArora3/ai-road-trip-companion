@@ -37,7 +37,7 @@ def plan_trip(request: TripPlanRequest):
     except PlacesProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail="Trip request could not be processed.") from exc
     except Exception as exc:
         # Avoid leaking internal exception details to API clients.
         raise HTTPException(status_code=500, detail="Trip planning failed. Check backend logs.") from exc

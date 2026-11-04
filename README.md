@@ -68,10 +68,34 @@ Open `http://127.0.0.1:8000/docs`.
 In a second terminal:
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 Open the local URL printed by Vite.
+
+## Test the application
+
+With the backend virtual environment activated, run the complete offline backend suite from `backend/`:
+
+```bash
+python -m pytest tests -q
+```
+
+Run the separate deterministic agent evaluation from the same directory. Save its output under a different name so the checked-in baseline stays unchanged:
+
+```bash
+python -m app.evaluation.run --output evaluations/current.json --log-path data/current_runs.jsonl
+```
+
+The evaluation command exits nonzero and lists scenario IDs if any assertion fails. Build the production frontend bundle with:
+
+```bash
+cd frontend
+npm ci
+npm run build
+```
+
+For a UI smoke check, start the backend and frontend using the commands above, open the Vite URL, submit a mock-mode trip, then load and modify its saved trip from the interface. The local Vite proxy sends `/api` requests to the backend on port `8000`.
 
 ## Frontend planning experience
 
@@ -79,15 +103,82 @@ The responsive planner displays the saved trip summary, day-by-day activities, p
 
 Saved trips can be restored by their `trip_id` in the header or from the browser's last-used trip. Refinements update the saved trip, and its revision history can be reviewed in the result. The map displays only coordinates returned by destination/route providers. When `GEOAPIFY_API_KEY` is configured, Geoapify raster tiles are proxied by the backend so the key is not sent to the browser; otherwise the UI explains why the map is unavailable. Markers show provider-returned locations. The route API does not supply road geometry, so the map does not draw an invented route line. Geoapify and OpenStreetMap attribution is shown with the tiles. See [Geoapify Map Tiles documentation](https://apidocs.geoapify.com/docs/maps/).
 
-## Evaluation, logging, and reliability
+## Phase 11 — Security and portfolio deployment
 
-Run the repeatable, offline evaluation suite from `backend/`:
+### Architecture
 
-```bash
-PYTHONPATH=. .venv/bin/python -m app.evaluation.run
+```mermaid
+flowchart LR
+  Browser[React + Vite static frontend] -->|same-origin /api or configured VITE_API_BASE| API[FastAPI API]
+  API --> Guard[Explicit CORS, body-size and in-memory rate guards]
+  Guard --> Graph[LangGraph workflow]
+  Graph --> Places[Places provider adapter]
+  Graph --> Routes[Route provider adapter]
+  Graph --> Weather[Weather adapter]
+  Graph --> Budget[Deterministic budget service]
+  Graph --> LLM[Optional Groq API]
+  API --> DB[(PostgreSQL in production / SQLite locally)]
+  API --> Logs[Sanitized JSONL run records]
+  Places --> Geo[Geoapify / Google / OSM]
+  Routes --> Geo
+  Weather --> OpenMeteo[Open-Meteo]
 ```
 
-It writes a JSON report to `backend/evaluations/baseline.json` and sanitized JSONL run records to `backend/data/evaluation_runs.jsonl`. Override either path with `--output` or `--log-path`. The suite uses deterministic fake providers and model mode; it makes no external API calls. It covers a too-low budget, a feasible provider route, an impossible daily drive limit, missing attraction data, a provider timeout, uncertain weather, contradictory constraints, and a modification that invalidates the previous route. Assertions use response fields and verifier findings rather than an LLM judge.
+Secrets stay in the backend environment. The browser bundle contains only the public API base URL; Geoapify map tiles are proxied by FastAPI. Mock/demo values are labelled in the UI. Live place/route values retain provider provenance, and absent provider data remains unavailable. API schema docs are disabled when `APP_ENV=production`.
+
+### Sample trip flow
+
+In local mock mode, submit a three-day Bengaluru trip for two travelers with a ₹12,000 limit. The app returns illustrative mock destinations, an estimate-only cost breakdown, and an unresolved verification result when the estimate exceeds the limit or live route data is unavailable. With `PLACES_PROVIDER=geoapify` and `ROUTE_PROVIDER=geoapify`, places and road legs come from Geoapify; budget arithmetic remains deterministic. Weather remains unavailable unless enabled and in forecast range. The app does not book or reserve anything.
+
+### Evaluation snapshot
+
+The checked-in deterministic report at [`backend/evaluations/baseline.json`](backend/evaluations/baseline.json) currently passes 8/8 scenario checks. Its aggregate baseline has a 58.3% hard-constraint finding pass rate, 25% budget-overrun rate among plans with known totals, 100% route-leg provider coverage for known route legs, and a 0% revision success rate in the observed revision scenarios. These are small fixed fake-provider scenarios, not production traffic claims. See [evaluation instructions](#evaluation-logging-and-reliability) to rerun and compare reports. Save new reports to `evaluations/current.json`; do not overwrite `evaluations/baseline.json` when measuring a change.
+
+### Environment variables
+
+Copy `backend/.env.example` to `backend/.env` for local use. Never commit `.env` files or place secrets in `VITE_*` variables.
+
+| Variable | Purpose | Local default / production guidance |
+|---|---|---|
+| `APP_ENV` | Runtime mode | `development`; set `production` when deployed. |
+| `LLM_PROVIDER`, `GROQ_API_KEY`, `GROQ_MODEL` | Optional itinerary ranking/prose | `mock`; set a backend-only key when using `groq`. |
+| `PLACES_PROVIDER`, `GEOAPIFY_API_KEY`, `GOOGLE_PLACES_API_KEY` | Destination research | `mock`; Geoapify key required for Geoapify Places. Google remains an optional adapter. |
+| `ROUTE_PROVIDER` | Road routing | `none`; `geoapify` requires `GEOAPIFY_API_KEY`. |
+| `WEATHER_PROVIDER`, `OPEN_METEO_ENDPOINT`, `OPEN_METEO_API_KEY` | Weather forecast | `none`; public Open-Meteo endpoint needs no key for eligible non-commercial use. |
+| `DATABASE_URL` | SQLAlchemy database | Local SQLite; production validation requires PostgreSQL. |
+| `FRONTEND_ORIGIN` | Allowed CORS origins | One or more comma-separated origins, e.g. `https://trips.example,https://www.trips.example`; no paths or wildcards. |
+| `OBSERVABILITY_LOG_PATH` | Sanitized JSONL log destination | Defaults to `backend/data/agent_runs.jsonl`; use platform logs or a writable mounted path in deployment. |
+| `RATE_LIMIT_REQUESTS`, `RATE_LIMIT_WINDOW_SECONDS` | In-process planning/API request ceiling | `10` per `60` seconds per observed client address; map tile limit is 12×. |
+| `MAX_REQUEST_BODY_BYTES` | Trip/modify POST body ceiling | `32768` bytes. |
+| `VITE_API_BASE` | Public frontend API URL | `/api` locally and for same-origin deployments; for a separately hosted API, set its public base ending in `/api`. This is public configuration, never a key. |
+
+Production `Settings` validation rejects localhost/wildcard CORS origins, SQLite, and missing keys for selected paid providers. `FRONTEND_ORIGIN` is exact-origin matching. No cookie authentication is used, so credentialed CORS is disabled. Trip request fields are bounded, whitespace-trimmed, and reject unknown properties. Validation errors omit submitted input values; unexpected API errors return generic messages and log only the path and exception type.
+
+### Production deployment
+
+The simplest deployment is a static React site plus one backend container, with a managed PostgreSQL database and TLS supplied by the hosting platform. Build the frontend with `VITE_API_BASE=https://<api-host>/api npm run build` (or route `/api` to the backend on the same host). Build the API image with `docker build -t roadwise-api ./backend`; its entrypoint runs Alembic migrations, then Uvicorn, and `/api/health` checks database readiness. Provide `APP_ENV=production`, PostgreSQL `DATABASE_URL`, explicit `FRONTEND_ORIGIN`, and only the provider keys you enable through the hosting platform's secret manager. Do not put keys in Docker build arguments or frontend environment variables. Use one Uvicorn process for this demo configuration.
+
+Local frontend development uses Vite's `/api` proxy to `127.0.0.1:8000`. For a fresh checkout, run the backend setup above, `alembic upgrade head`, start Uvicorn, then `cd frontend && npm ci && npm run dev`. Set `APP_ENV=development`, `LLM_PROVIDER=mock`, `PLACES_PROVIDER=mock`, `ROUTE_PROVIDER=none`, and `WEATHER_PROVIDER=none` for an entirely offline demo.
+
+### Limitations and deployment blockers
+
+- There is no user authentication or trip ownership check. Trip IDs are identifiers, not access control; do not expose saved trip APIs to multiple users until ownership/authentication is implemented.
+- Rate limiting is in-memory and per process. It is useful for a single-instance portfolio demo only; use an edge/platform rate limiter before scaling to multiple workers or replicas. Behind a reverse proxy, configure trusted client-address handling or enforce limits at the edge.
+- The container configuration and production settings are provided, but no hosting account, domain, TLS policy, managed database, backup policy, or production API keys are configured or exercised here. These remain deployment setup tasks.
+- Live Google/Geoapify and weather APIs have quotas, attribution, and provider terms. Current itinerary opening hours, attraction prices, date-specific traffic, and road geometry are not supplied by the connected providers. Budget categories without provider prices are user inputs or labelled estimates.
+- Local SQLite is for development. Production requires persistent PostgreSQL and migrations. JSONL logs are sanitized but local/container storage is not durable unless the host collects or mounts it.
+- The checked-in evaluation uses mocked providers and does not measure real provider latency, live model token cost, or production reliability.
+- No committed screenshots are currently present. The running interface is available from the local setup above; capture representative form and completed-plan views before publishing the portfolio README.
+
+## Evaluation, logging, and reliability
+
+Run the repeatable, offline evaluation suite from `backend/`, saving a separate report so the checked-in baseline remains available for comparison:
+
+```bash
+python -m app.evaluation.run --output evaluations/current.json --log-path data/current_runs.jsonl
+```
+
+It writes a JSON report to `backend/evaluations/current.json` and sanitized JSONL run records to `backend/data/current_runs.jsonl`. Override either path with `--output` or `--log-path`. The suite uses deterministic fake providers and model mode; it makes no external API calls. It covers a too-low budget, a feasible provider route, an impossible daily drive limit, missing attraction data, a provider timeout, uncertain weather, contradictory constraints, and a modification that invalidates the previous route. Assertions use response fields and verifier findings rather than an LLM judge. Compare stable metric and scenario fields in `current.json` with `baseline.json`; latency values naturally vary between runs.
 
 The report includes hard-constraint pass rate (passed hard findings divided by all hard findings, including unverified findings in the denominator), budget overrun rate among plans with a known total, route provider-leg coverage, mean and nearest-rank p95 planning latency, model/provider/route call counts, and revision success rate. The checked-in [initial baseline](backend/evaluations/baseline.json) was captured before prompt or workflow optimization; its values describe this fixed fake-provider suite, and are not a claim of production quality. The current LLM wrapper does not expose reliable token or price usage, so model call counts are reported as volume and monetary cost is unavailable.
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
-const API_ROOT = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8000/api'
+const API_ROOT = import.meta.env.VITE_API_BASE || '/api'
 const TRIPS_API = `${API_ROOT}/trips`
 const COST_FIELDS = [
   'vehicle_mileage_kmpl', 'fuel_price_inr_per_litre', 'rooms',
