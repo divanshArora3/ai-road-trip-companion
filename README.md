@@ -79,6 +79,20 @@ The responsive planner displays the saved trip summary, day-by-day activities, p
 
 Saved trips can be restored by their `trip_id` in the header or from the browser's last-used trip. Refinements update the saved trip, and its revision history can be reviewed in the result. The map displays only coordinates returned by destination/route providers. When `GEOAPIFY_API_KEY` is configured, Geoapify raster tiles are proxied by the backend so the key is not sent to the browser; otherwise the UI explains why the map is unavailable. Markers show provider-returned locations. The route API does not supply road geometry, so the map does not draw an invented route line. Geoapify and OpenStreetMap attribution is shown with the tiles. See [Geoapify Map Tiles documentation](https://apidocs.geoapify.com/docs/maps/).
 
+## Evaluation, logging, and reliability
+
+Run the repeatable, offline evaluation suite from `backend/`:
+
+```bash
+PYTHONPATH=. .venv/bin/python -m app.evaluation.run
+```
+
+It writes a JSON report to `backend/evaluations/baseline.json` and sanitized JSONL run records to `backend/data/evaluation_runs.jsonl`. Override either path with `--output` or `--log-path`. The suite uses deterministic fake providers and model mode; it makes no external API calls. It covers a too-low budget, a feasible provider route, an impossible daily drive limit, missing attraction data, a provider timeout, uncertain weather, contradictory constraints, and a modification that invalidates the previous route. Assertions use response fields and verifier findings rather than an LLM judge.
+
+The report includes hard-constraint pass rate (passed hard findings divided by all hard findings, including unverified findings in the denominator), budget overrun rate among plans with a known total, route provider-leg coverage, mean and nearest-rank p95 planning latency, model/provider/route call counts, and revision success rate. The checked-in [initial baseline](backend/evaluations/baseline.json) was captured before prompt or workflow optimization; its values describe this fixed fake-provider suite, and are not a claim of production quality. The current LLM wrapper does not expose reliable token or price usage, so model call counts are reported as volume and monetary cost is unavailable.
+
+Backend workflow calls append one sanitized record per run to `OBSERVABILITY_LOG_PATH` (default `backend/data/agent_runs.jsonl`). Records include node outcomes and durations, categorical provider/model failures, retry counts, aggregate call counts, model and prompt versions, and deterministic plan metrics. They exclude request bodies, user text, destination names, provider messages, and credentials. `PROMPT_VERSION` in `backend/app/observability.py` must be incremented whenever prompts change so reports remain attributable. Evaluation logs and runtime JSONL files are ignored by Git.
+
 ## Optional LLM mode
 The default `LLM_PROVIDER=mock` mode needs no API key. To use Groq for ranking mock place examples and drafting their itinerary text, set `LLM_PROVIDER=groq`, `GROQ_API_KEY`, and optionally `GROQ_MODEL` in `backend/.env`. The default model is `openai/gpt-oss-20b`. The model is called only by the backend. Live place-provider results are not sent to Groq. Outputs are validated with Pydantic.
 
@@ -164,9 +178,7 @@ backend/app/
 frontend/src/
 ```
 
-## Next milestones
-1. Add map visualization and user control over researched route stops.
-2. Add authenticated trip ownership and sharing.
-3. Add replanning from user follow-up messages.
-4. Add workflow evaluation, observability, and deployment.
+## Remaining product work
+- Add authenticated trip ownership and sharing before supporting multiple users.
+- Compare later evaluation reports against the checked-in baseline before changing prompts or workflow logic.
 

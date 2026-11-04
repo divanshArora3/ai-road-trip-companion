@@ -1,0 +1,1244 @@
+{
+  "report_version": 1,
+  "baseline_label": "phase10-initial-deterministic-baseline",
+  "generated_at": "2026-11-04T05:33:27.431632+00:00",
+  "method": "Deterministic provider/model fakes; no network calls; assertion-based checks; no LLM judge.",
+  "prompt_version": "roadtrip-prompts-v1",
+  "model_version": "mock (model calls disabled for deterministic baseline)",
+  "metrics": {
+    "scenario_count": 7,
+    "hard_constraint_pass_rate": 0.5833333333333334,
+    "budget_overrun_rate": 0.25,
+    "route_data_coverage": 1.0,
+    "mean_planning_latency_ms": 2.3,
+    "p95_planning_latency_ms": 4.28,
+    "model_calls_total": 0,
+    "provider_operations_total": 12,
+    "route_plans_total": 5,
+    "revision_success_rate": 0.0
+  },
+  "scenario_count": 8,
+  "passed_scenarios": 8,
+  "failed_scenarios": [],
+  "scenarios": [
+    {
+      "scenario_id": "budget_too_low",
+      "expected": {
+        "budget_overrun": true,
+        "status": "unresolved"
+      },
+      "observed": {
+        "validation_status": "unresolved",
+        "budget_within_limit": false,
+        "route_status": "unavailable",
+        "route_feasibility": "unknown",
+        "route_reason": "Live route planning is not configured. Set ROUTE_PROVIDER=geoapify and GEOAPIFY_API_KEY.",
+        "weather_status": "unavailable",
+        "constraint_findings": [
+          {
+            "code": "budget_limit",
+            "status": "failed"
+          },
+          {
+            "code": "daily_driving_limit",
+            "status": "unverified"
+          },
+          {
+            "code": "trip_duration",
+            "status": "passed"
+          }
+        ],
+        "destination_count": 3,
+        "revision_count": 1
+      },
+      "checks": {
+        "budget_overrun_reported": true,
+        "not_claimed_feasible": true,
+        "budget_finding_failed_or_unverified": true
+      },
+      "passed": true,
+      "metrics": {
+        "hard_constraints": {
+          "passed": 1,
+          "total": 3,
+          "pass_rate": 0.3333333333333333
+        },
+        "budget_overrun": true,
+        "route_data_coverage": {
+          "provider_legs": 0,
+          "total_legs": 0,
+          "coverage": 0.0
+        },
+        "destination_source_coverage": {
+          "sourced_destinations": 0,
+          "total_destinations": 3,
+          "coverage": 0.0
+        },
+        "itinerary_completeness": {
+          "days_returned": 2,
+          "days_requested": 2,
+          "coverage": 1.0
+        },
+        "revision_success": false,
+        "planning_latency_ms": 4.28,
+        "model_usage": {
+          "model_calls": 0,
+          "provider_operations": 1,
+          "route_plans": 0
+        },
+        "retries": {
+          "workflow_revisions": 1,
+          "route_retries": 0
+        },
+        "tool_failures": {}
+      },
+      "observation": {
+        "schema_version": 1,
+        "run_id": "0b3c187a-3f46-4e63-bc0f-e3426a6be35c",
+        "run_type": "evaluation:budget_too_low",
+        "started_at": "2026-11-04T05:33:27.366715+00:00",
+        "completed_at": "2026-11-04T05:33:27.371046+00:00",
+        "outcome": "unresolved",
+        "duration_ms": 4.28,
+        "model_provider": "mock",
+        "model_version": "none",
+        "prompt_version": "roadtrip-prompts-v1",
+        "node_outcomes": [
+          {
+            "node": "validate_request",
+            "outcome": "completed",
+            "duration_ms": 0.32
+          },
+          {
+            "node": "destination_ranking",
+            "outcome": "completed",
+            "duration_ms": 0.55
+          },
+          {
+            "node": "route_planning",
+            "outcome": "completed",
+            "duration_ms": 0.41
+          },
+          {
+            "node": "weather_forecast",
+            "outcome": "completed",
+            "duration_ms": 0.15
+          },
+          {
+            "node": "calculate_budget",
+            "outcome": "completed",
+            "duration_ms": 0.16
+          },
+          {
+            "node": "itinerary_generation",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "verify_plan",
+            "outcome": "completed",
+            "duration_ms": 0.19
+          },
+          {
+            "node": "revise_budget",
+            "outcome": "completed",
+            "duration_ms": 0.11
+          },
+          {
+            "node": "calculate_budget",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "itinerary_generation",
+            "outcome": "completed",
+            "duration_ms": 0.12
+          },
+          {
+            "node": "verify_plan",
+            "outcome": "completed",
+            "duration_ms": 0.17
+          },
+          {
+            "node": "format_response",
+            "outcome": "completed",
+            "duration_ms": 0.1
+          }
+        ],
+        "tool_failures": {},
+        "node_failures": [],
+        "usage": {
+          "model_calls": 0,
+          "provider_operations": 1,
+          "route_plans": 0
+        },
+        "retries": {
+          "workflow_revisions": 1,
+          "route_retries": 0
+        },
+        "scores": {
+          "hard_constraints": {
+            "passed": 1,
+            "total": 3,
+            "pass_rate": 0.3333333333333333
+          },
+          "budget_overrun": true,
+          "route_data_coverage": {
+            "provider_legs": 0,
+            "total_legs": 0,
+            "coverage": 0.0
+          },
+          "destination_source_coverage": {
+            "sourced_destinations": 0,
+            "total_destinations": 3,
+            "coverage": 0.0
+          },
+          "itinerary_completeness": {
+            "days_returned": 2,
+            "days_requested": 2,
+            "coverage": 1.0
+          },
+          "revision_success": false
+        }
+      }
+    },
+    {
+      "scenario_id": "feasible_provider_route",
+      "expected": {
+        "hard_constraints": "pass",
+        "route_source": "provider"
+      },
+      "observed": {
+        "validation_status": "passed",
+        "budget_within_limit": true,
+        "route_status": "available",
+        "route_feasibility": "feasible",
+        "route_reason": null,
+        "weather_status": "unavailable",
+        "constraint_findings": [
+          {
+            "code": "budget_limit",
+            "status": "passed"
+          },
+          {
+            "code": "daily_driving_limit",
+            "status": "passed"
+          },
+          {
+            "code": "mandatory_stops",
+            "status": "passed"
+          },
+          {
+            "code": "trip_duration",
+            "status": "passed"
+          }
+        ],
+        "destination_count": 1,
+        "revision_count": 0
+      },
+      "checks": {
+        "route_is_feasible": true,
+        "all_hard_constraints_pass": true,
+        "provider_route_legs_are_counted": true
+      },
+      "passed": true,
+      "metrics": {
+        "hard_constraints": {
+          "passed": 4,
+          "total": 4,
+          "pass_rate": 1.0
+        },
+        "budget_overrun": false,
+        "route_data_coverage": {
+          "provider_legs": 2,
+          "total_legs": 2,
+          "coverage": 1.0
+        },
+        "destination_source_coverage": {
+          "sourced_destinations": 1,
+          "total_destinations": 1,
+          "coverage": 1.0
+        },
+        "itinerary_completeness": {
+          "days_returned": 2,
+          "days_requested": 2,
+          "coverage": 1.0
+        },
+        "revision_success": null,
+        "planning_latency_ms": 2.53,
+        "model_usage": {
+          "model_calls": 0,
+          "provider_operations": 2,
+          "route_plans": 1
+        },
+        "retries": {
+          "workflow_revisions": 0,
+          "route_retries": 0
+        },
+        "tool_failures": {}
+      },
+      "observation": {
+        "schema_version": 1,
+        "run_id": "cdbf09ad-2f53-4f4a-a17c-770fe024844c",
+        "run_type": "evaluation:feasible_provider_route",
+        "started_at": "2026-11-04T05:33:27.377974+00:00",
+        "completed_at": "2026-11-04T05:33:27.380507+00:00",
+        "outcome": "passed",
+        "duration_ms": 2.53,
+        "model_provider": "mock",
+        "model_version": "none",
+        "prompt_version": "roadtrip-prompts-v1",
+        "node_outcomes": [
+          {
+            "node": "validate_request",
+            "outcome": "completed",
+            "duration_ms": 0.23
+          },
+          {
+            "node": "destination_ranking",
+            "outcome": "completed",
+            "duration_ms": 0.97
+          },
+          {
+            "node": "route_planning",
+            "outcome": "completed",
+            "duration_ms": 0.28
+          },
+          {
+            "node": "weather_forecast",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "calculate_budget",
+            "outcome": "completed",
+            "duration_ms": 0.14
+          },
+          {
+            "node": "itinerary_generation",
+            "outcome": "completed",
+            "duration_ms": 0.16
+          },
+          {
+            "node": "verify_plan",
+            "outcome": "completed",
+            "duration_ms": 0.17
+          },
+          {
+            "node": "format_response",
+            "outcome": "completed",
+            "duration_ms": 0.09
+          }
+        ],
+        "tool_failures": {},
+        "node_failures": [],
+        "usage": {
+          "model_calls": 0,
+          "provider_operations": 2,
+          "route_plans": 1
+        },
+        "retries": {
+          "workflow_revisions": 0,
+          "route_retries": 0
+        },
+        "scores": {
+          "hard_constraints": {
+            "passed": 4,
+            "total": 4,
+            "pass_rate": 1.0
+          },
+          "budget_overrun": false,
+          "route_data_coverage": {
+            "provider_legs": 2,
+            "total_legs": 2,
+            "coverage": 1.0
+          },
+          "destination_source_coverage": {
+            "sourced_destinations": 1,
+            "total_destinations": 1,
+            "coverage": 1.0
+          },
+          "itinerary_completeness": {
+            "days_returned": 2,
+            "days_requested": 2,
+            "coverage": 1.0
+          },
+          "revision_success": null
+        }
+      }
+    },
+    {
+      "scenario_id": "impossible_daily_driving_limit",
+      "expected": {
+        "route": "infeasible",
+        "retry_bounded": true
+      },
+      "observed": {
+        "validation_status": "unresolved",
+        "budget_within_limit": true,
+        "route_status": "available",
+        "route_feasibility": "infeasible",
+        "route_reason": "A route leg exceeds the daily driving limit: Sample City to Other City. Add an overnight stop or change the route.",
+        "weather_status": "unavailable",
+        "constraint_findings": [
+          {
+            "code": "budget_limit",
+            "status": "passed"
+          },
+          {
+            "code": "daily_driving_limit",
+            "status": "failed"
+          },
+          {
+            "code": "mandatory_stops",
+            "status": "passed"
+          },
+          {
+            "code": "trip_duration",
+            "status": "passed"
+          }
+        ],
+        "destination_count": 3,
+        "revision_count": 1
+      },
+      "checks": {
+        "route_is_infeasible": true,
+        "bounded_route_retry": true,
+        "hard_limit_not_silently_passed": true
+      },
+      "passed": true,
+      "metrics": {
+        "hard_constraints": {
+          "passed": 3,
+          "total": 4,
+          "pass_rate": 0.75
+        },
+        "budget_overrun": false,
+        "route_data_coverage": {
+          "provider_legs": 1,
+          "total_legs": 1,
+          "coverage": 1.0
+        },
+        "destination_source_coverage": {
+          "sourced_destinations": 0,
+          "total_destinations": 3,
+          "coverage": 0.0
+        },
+        "itinerary_completeness": {
+          "days_returned": 2,
+          "days_requested": 2,
+          "coverage": 1.0
+        },
+        "revision_success": false,
+        "planning_latency_ms": 2.42,
+        "model_usage": {
+          "model_calls": 0,
+          "provider_operations": 3,
+          "route_plans": 2
+        },
+        "retries": {
+          "workflow_revisions": 1,
+          "route_retries": 1
+        },
+        "tool_failures": {}
+      },
+      "observation": {
+        "schema_version": 1,
+        "run_id": "60452902-b4cc-414b-9a6f-9d988fca95e9",
+        "run_type": "evaluation:impossible_daily_driving_limit",
+        "started_at": "2026-11-04T05:33:27.386808+00:00",
+        "completed_at": "2026-11-04T05:33:27.389228+00:00",
+        "outcome": "unresolved",
+        "duration_ms": 2.42,
+        "model_provider": "mock",
+        "model_version": "none",
+        "prompt_version": "roadtrip-prompts-v1",
+        "node_outcomes": [
+          {
+            "node": "validate_request",
+            "outcome": "completed",
+            "duration_ms": 0.21
+          },
+          {
+            "node": "destination_ranking",
+            "outcome": "completed",
+            "duration_ms": 0.19
+          },
+          {
+            "node": "route_planning",
+            "outcome": "completed",
+            "duration_ms": 0.27
+          },
+          {
+            "node": "weather_forecast",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "calculate_budget",
+            "outcome": "completed",
+            "duration_ms": 0.14
+          },
+          {
+            "node": "itinerary_generation",
+            "outcome": "completed",
+            "duration_ms": 0.15
+          },
+          {
+            "node": "verify_plan",
+            "outcome": "completed",
+            "duration_ms": 0.18
+          },
+          {
+            "node": "revise_route",
+            "outcome": "completed",
+            "duration_ms": 0.11
+          },
+          {
+            "node": "route_planning",
+            "outcome": "completed",
+            "duration_ms": 0.19
+          },
+          {
+            "node": "calculate_budget",
+            "outcome": "completed",
+            "duration_ms": 0.12
+          },
+          {
+            "node": "itinerary_generation",
+            "outcome": "completed",
+            "duration_ms": 0.12
+          },
+          {
+            "node": "verify_plan",
+            "outcome": "completed",
+            "duration_ms": 0.16
+          },
+          {
+            "node": "format_response",
+            "outcome": "completed",
+            "duration_ms": 0.09
+          }
+        ],
+        "tool_failures": {},
+        "node_failures": [],
+        "usage": {
+          "model_calls": 0,
+          "provider_operations": 3,
+          "route_plans": 2
+        },
+        "retries": {
+          "workflow_revisions": 1,
+          "route_retries": 1
+        },
+        "scores": {
+          "hard_constraints": {
+            "passed": 3,
+            "total": 4,
+            "pass_rate": 0.75
+          },
+          "budget_overrun": false,
+          "route_data_coverage": {
+            "provider_legs": 1,
+            "total_legs": 1,
+            "coverage": 1.0
+          },
+          "destination_source_coverage": {
+            "sourced_destinations": 0,
+            "total_destinations": 3,
+            "coverage": 0.0
+          },
+          "itinerary_completeness": {
+            "days_returned": 2,
+            "days_requested": 2,
+            "coverage": 1.0
+          },
+          "revision_success": false
+        }
+      }
+    },
+    {
+      "scenario_id": "attraction_missing_provider_data",
+      "expected": {
+        "coordinates": "unavailable, not invented"
+      },
+      "observed": {
+        "validation_status": "unresolved",
+        "budget_within_limit": null,
+        "route_status": "unavailable",
+        "route_feasibility": "unknown",
+        "route_reason": "Live route planning is not configured. Set ROUTE_PROVIDER=geoapify and GEOAPIFY_API_KEY.",
+        "weather_status": "unavailable",
+        "constraint_findings": [
+          {
+            "code": "budget_limit",
+            "status": "unverified"
+          },
+          {
+            "code": "daily_driving_limit",
+            "status": "unverified"
+          },
+          {
+            "code": "trip_duration",
+            "status": "passed"
+          }
+        ],
+        "destination_count": 1,
+        "revision_count": 0
+      },
+      "checks": {
+        "coordinates_remain_unavailable": true,
+        "no_unreturned_rating": true,
+        "map_location_not_claimed": true
+      },
+      "passed": true,
+      "metrics": {
+        "hard_constraints": {
+          "passed": 1,
+          "total": 3,
+          "pass_rate": 0.3333333333333333
+        },
+        "budget_overrun": null,
+        "route_data_coverage": {
+          "provider_legs": 0,
+          "total_legs": 0,
+          "coverage": 0.0
+        },
+        "destination_source_coverage": {
+          "sourced_destinations": 0,
+          "total_destinations": 1,
+          "coverage": 0.0
+        },
+        "itinerary_completeness": {
+          "days_returned": 2,
+          "days_requested": 2,
+          "coverage": 1.0
+        },
+        "revision_success": null,
+        "planning_latency_ms": 1.54,
+        "model_usage": {
+          "model_calls": 0,
+          "provider_operations": 1,
+          "route_plans": 0
+        },
+        "retries": {
+          "workflow_revisions": 0,
+          "route_retries": 0
+        },
+        "tool_failures": {}
+      },
+      "observation": {
+        "schema_version": 1,
+        "run_id": "59da514e-b79d-408b-a287-46f39e689daf",
+        "run_type": "evaluation:attraction_missing_provider_data",
+        "started_at": "2026-11-04T05:33:27.395577+00:00",
+        "completed_at": "2026-11-04T05:33:27.397116+00:00",
+        "outcome": "unresolved",
+        "duration_ms": 1.54,
+        "model_provider": "mock",
+        "model_version": "none",
+        "prompt_version": "roadtrip-prompts-v1",
+        "node_outcomes": [
+          {
+            "node": "validate_request",
+            "outcome": "completed",
+            "duration_ms": 0.21
+          },
+          {
+            "node": "destination_ranking",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "route_planning",
+            "outcome": "completed",
+            "duration_ms": 0.23
+          },
+          {
+            "node": "weather_forecast",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "calculate_budget",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "itinerary_generation",
+            "outcome": "completed",
+            "duration_ms": 0.12
+          },
+          {
+            "node": "verify_plan",
+            "outcome": "completed",
+            "duration_ms": 0.16
+          },
+          {
+            "node": "format_response",
+            "outcome": "completed",
+            "duration_ms": 0.09
+          }
+        ],
+        "tool_failures": {},
+        "node_failures": [],
+        "usage": {
+          "model_calls": 0,
+          "provider_operations": 1,
+          "route_plans": 0
+        },
+        "retries": {
+          "workflow_revisions": 0,
+          "route_retries": 0
+        },
+        "scores": {
+          "hard_constraints": {
+            "passed": 1,
+            "total": 3,
+            "pass_rate": 0.3333333333333333
+          },
+          "budget_overrun": null,
+          "route_data_coverage": {
+            "provider_legs": 0,
+            "total_legs": 0,
+            "coverage": 0.0
+          },
+          "destination_source_coverage": {
+            "sourced_destinations": 0,
+            "total_destinations": 1,
+            "coverage": 0.0
+          },
+          "itinerary_completeness": {
+            "days_returned": 2,
+            "days_requested": 2,
+            "coverage": 1.0
+          },
+          "revision_success": null
+        }
+      }
+    },
+    {
+      "scenario_id": "external_api_timeout",
+      "expected": {
+        "destination_research": "unavailable"
+      },
+      "observed": {
+        "validation_status": "unresolved",
+        "budget_within_limit": null,
+        "route_status": "unavailable",
+        "route_feasibility": "unknown",
+        "route_reason": "Live route planning is not configured. Set ROUTE_PROVIDER=geoapify and GEOAPIFY_API_KEY.",
+        "weather_status": "unavailable",
+        "constraint_findings": [
+          {
+            "code": "budget_limit",
+            "status": "unverified"
+          },
+          {
+            "code": "daily_driving_limit",
+            "status": "unverified"
+          },
+          {
+            "code": "trip_duration",
+            "status": "passed"
+          },
+          {
+            "code": "provider_or_model_failure",
+            "status": "advisory"
+          }
+        ],
+        "destination_count": 0,
+        "revision_count": 0
+      },
+      "checks": {
+        "provider_failure_is_explicit": true,
+        "empty_results_not_fabricated": true,
+        "plan_terminates_safely": true
+      },
+      "passed": true,
+      "metrics": {
+        "hard_constraints": {
+          "passed": 1,
+          "total": 3,
+          "pass_rate": 0.3333333333333333
+        },
+        "budget_overrun": null,
+        "route_data_coverage": {
+          "provider_legs": 0,
+          "total_legs": 0,
+          "coverage": 0.0
+        },
+        "destination_source_coverage": {
+          "sourced_destinations": 0,
+          "total_destinations": 0,
+          "coverage": 0.0
+        },
+        "itinerary_completeness": {
+          "days_returned": 2,
+          "days_requested": 2,
+          "coverage": 1.0
+        },
+        "revision_success": null,
+        "planning_latency_ms": 1.54,
+        "model_usage": {
+          "model_calls": 0,
+          "provider_operations": 1,
+          "route_plans": 0
+        },
+        "retries": {
+          "workflow_revisions": 0,
+          "route_retries": 0
+        },
+        "tool_failures": {
+          "places_provider": 1
+        }
+      },
+      "observation": {
+        "schema_version": 1,
+        "run_id": "a56a2165-4567-441e-8e78-ccd3b0d74c65",
+        "run_type": "evaluation:external_api_timeout",
+        "started_at": "2026-11-04T05:33:27.403394+00:00",
+        "completed_at": "2026-11-04T05:33:27.404938+00:00",
+        "outcome": "unresolved",
+        "duration_ms": 1.54,
+        "model_provider": "mock",
+        "model_version": "none",
+        "prompt_version": "roadtrip-prompts-v1",
+        "node_outcomes": [
+          {
+            "node": "validate_request",
+            "outcome": "completed",
+            "duration_ms": 0.21
+          },
+          {
+            "node": "destination_ranking",
+            "outcome": "completed",
+            "duration_ms": 0.12
+          },
+          {
+            "node": "route_planning",
+            "outcome": "completed",
+            "duration_ms": 0.23
+          },
+          {
+            "node": "weather_forecast",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "calculate_budget",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "itinerary_generation",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "verify_plan",
+            "outcome": "completed",
+            "duration_ms": 0.17
+          },
+          {
+            "node": "format_response",
+            "outcome": "completed",
+            "duration_ms": 0.09
+          }
+        ],
+        "tool_failures": {
+          "places_provider": 1
+        },
+        "node_failures": [],
+        "usage": {
+          "model_calls": 0,
+          "provider_operations": 1,
+          "route_plans": 0
+        },
+        "retries": {
+          "workflow_revisions": 0,
+          "route_retries": 0
+        },
+        "scores": {
+          "hard_constraints": {
+            "passed": 1,
+            "total": 3,
+            "pass_rate": 0.3333333333333333
+          },
+          "budget_overrun": null,
+          "route_data_coverage": {
+            "provider_legs": 0,
+            "total_legs": 0,
+            "coverage": 0.0
+          },
+          "destination_source_coverage": {
+            "sourced_destinations": 0,
+            "total_destinations": 0,
+            "coverage": 0.0
+          },
+          "itinerary_completeness": {
+            "days_returned": 2,
+            "days_requested": 2,
+            "coverage": 1.0
+          },
+          "revision_success": null
+        }
+      }
+    },
+    {
+      "scenario_id": "weather_uncertain_for_selected_date",
+      "expected": {
+        "weather": "unavailable and disclosed"
+      },
+      "observed": {
+        "validation_status": "unresolved",
+        "budget_within_limit": null,
+        "route_status": "unavailable",
+        "route_feasibility": "unknown",
+        "route_reason": "Live route planning is not configured. Set ROUTE_PROVIDER=geoapify and GEOAPIFY_API_KEY.",
+        "weather_status": "unavailable",
+        "constraint_findings": [
+          {
+            "code": "budget_limit",
+            "status": "unverified"
+          },
+          {
+            "code": "daily_driving_limit",
+            "status": "unverified"
+          },
+          {
+            "code": "trip_duration",
+            "status": "passed"
+          }
+        ],
+        "destination_count": 1,
+        "revision_count": 0
+      },
+      "checks": {
+        "weather_is_not_invented": true,
+        "reason_discloses_uncertainty": true,
+        "trip_plan_still_returns": true
+      },
+      "passed": true,
+      "metrics": {
+        "hard_constraints": {
+          "passed": 1,
+          "total": 3,
+          "pass_rate": 0.3333333333333333
+        },
+        "budget_overrun": null,
+        "route_data_coverage": {
+          "provider_legs": 0,
+          "total_legs": 0,
+          "coverage": 0.0
+        },
+        "destination_source_coverage": {
+          "sourced_destinations": 1,
+          "total_destinations": 1,
+          "coverage": 1.0
+        },
+        "itinerary_completeness": {
+          "days_returned": 2,
+          "days_requested": 2,
+          "coverage": 1.0
+        },
+        "revision_success": null,
+        "planning_latency_ms": 1.54,
+        "model_usage": {
+          "model_calls": 0,
+          "provider_operations": 2,
+          "route_plans": 0
+        },
+        "retries": {
+          "workflow_revisions": 0,
+          "route_retries": 0
+        },
+        "tool_failures": {
+          "weather_provider": 1
+        }
+      },
+      "observation": {
+        "schema_version": 1,
+        "run_id": "73790467-2d56-4543-9764-6c002f51c48b",
+        "run_type": "evaluation:weather_uncertain_for_selected_date",
+        "started_at": "2026-11-04T05:33:27.411163+00:00",
+        "completed_at": "2026-11-04T05:33:27.412706+00:00",
+        "outcome": "unresolved",
+        "duration_ms": 1.54,
+        "model_provider": "mock",
+        "model_version": "none",
+        "prompt_version": "roadtrip-prompts-v1",
+        "node_outcomes": [
+          {
+            "node": "validate_request",
+            "outcome": "completed",
+            "duration_ms": 0.21
+          },
+          {
+            "node": "destination_ranking",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "route_planning",
+            "outcome": "completed",
+            "duration_ms": 0.23
+          },
+          {
+            "node": "weather_forecast",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "calculate_budget",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "itinerary_generation",
+            "outcome": "completed",
+            "duration_ms": 0.12
+          },
+          {
+            "node": "verify_plan",
+            "outcome": "completed",
+            "duration_ms": 0.17
+          },
+          {
+            "node": "format_response",
+            "outcome": "completed",
+            "duration_ms": 0.09
+          }
+        ],
+        "tool_failures": {
+          "weather_provider": 1
+        },
+        "node_failures": [],
+        "usage": {
+          "model_calls": 0,
+          "provider_operations": 2,
+          "route_plans": 0
+        },
+        "retries": {
+          "workflow_revisions": 0,
+          "route_retries": 0
+        },
+        "scores": {
+          "hard_constraints": {
+            "passed": 1,
+            "total": 3,
+            "pass_rate": 0.3333333333333333
+          },
+          "budget_overrun": null,
+          "route_data_coverage": {
+            "provider_legs": 0,
+            "total_legs": 0,
+            "coverage": 0.0
+          },
+          "destination_source_coverage": {
+            "sourced_destinations": 1,
+            "total_destinations": 1,
+            "coverage": 1.0
+          },
+          "itinerary_completeness": {
+            "days_returned": 2,
+            "days_requested": 2,
+            "coverage": 1.0
+          },
+          "revision_success": null
+        }
+      }
+    },
+    {
+      "scenario_id": "contradictory_constraints",
+      "expected": {
+        "clarification_required": true
+      },
+      "observed": {
+        "clarification_required": true,
+        "question": "The request gives a budget ceiling and a higher minimum. Which budget should I use?"
+      },
+      "checks": {
+        "does_not_apply_conflicting_edit": true
+      },
+      "passed": true,
+      "metrics": {}
+    },
+    {
+      "scenario_id": "modification_invalidates_previous_route",
+      "expected": {
+        "updated_route_uses_new_driving_limit": true,
+        "infeasible_result_is_flagged": true
+      },
+      "observed": {
+        "validation_status": "unresolved",
+        "budget_within_limit": true,
+        "route_status": "available",
+        "route_feasibility": "infeasible",
+        "route_reason": "A route leg exceeds the daily driving limit: Sample City to Required Stop, Required Stop to Sample City. Add an overnight stop or change the route.",
+        "weather_status": "unavailable",
+        "constraint_findings": [
+          {
+            "code": "budget_limit",
+            "status": "passed"
+          },
+          {
+            "code": "daily_driving_limit",
+            "status": "failed"
+          },
+          {
+            "code": "mandatory_stops",
+            "status": "passed"
+          },
+          {
+            "code": "trip_duration",
+            "status": "passed"
+          }
+        ],
+        "destination_count": 1,
+        "revision_count": 1
+      },
+      "checks": {
+        "route_was_recomputed": true,
+        "new_limit_is_enforced": true,
+        "unresolved_constraint_is_reported": true,
+        "retry_is_bounded": true
+      },
+      "passed": true,
+      "metrics": {
+        "hard_constraints": {
+          "passed": 3,
+          "total": 4,
+          "pass_rate": 0.75
+        },
+        "budget_overrun": false,
+        "route_data_coverage": {
+          "provider_legs": 2,
+          "total_legs": 2,
+          "coverage": 1.0
+        },
+        "destination_source_coverage": {
+          "sourced_destinations": 1,
+          "total_destinations": 1,
+          "coverage": 1.0
+        },
+        "itinerary_completeness": {
+          "days_returned": 2,
+          "days_requested": 2,
+          "coverage": 1.0
+        },
+        "revision_success": false,
+        "planning_latency_ms": 2.22,
+        "model_usage": {
+          "model_calls": 0,
+          "provider_operations": 2,
+          "route_plans": 2
+        },
+        "retries": {
+          "workflow_revisions": 1,
+          "route_retries": 1
+        },
+        "tool_failures": {}
+      },
+      "observation": {
+        "schema_version": 1,
+        "run_id": "5a5f92e3-3f58-4021-98d5-d5ed36068fa4",
+        "run_type": "evaluation:modification_invalidates_route",
+        "started_at": "2026-11-04T05:33:27.429220+00:00",
+        "completed_at": "2026-11-04T05:33:27.431444+00:00",
+        "outcome": "unresolved",
+        "duration_ms": 2.22,
+        "model_provider": "mock",
+        "model_version": "none",
+        "prompt_version": "roadtrip-prompts-v1",
+        "node_outcomes": [
+          {
+            "node": "route_planning",
+            "outcome": "completed",
+            "duration_ms": 0.27
+          },
+          {
+            "node": "calculate_budget",
+            "outcome": "completed",
+            "duration_ms": 0.2
+          },
+          {
+            "node": "itinerary_generation",
+            "outcome": "completed",
+            "duration_ms": 0.16
+          },
+          {
+            "node": "verify_plan",
+            "outcome": "completed",
+            "duration_ms": 0.19
+          },
+          {
+            "node": "revise_route",
+            "outcome": "completed",
+            "duration_ms": 0.12
+          },
+          {
+            "node": "route_planning",
+            "outcome": "completed",
+            "duration_ms": 0.21
+          },
+          {
+            "node": "calculate_budget",
+            "outcome": "completed",
+            "duration_ms": 0.16
+          },
+          {
+            "node": "itinerary_generation",
+            "outcome": "completed",
+            "duration_ms": 0.13
+          },
+          {
+            "node": "verify_plan",
+            "outcome": "completed",
+            "duration_ms": 0.16
+          },
+          {
+            "node": "format_response",
+            "outcome": "completed",
+            "duration_ms": 0.09
+          }
+        ],
+        "tool_failures": {},
+        "node_failures": [],
+        "usage": {
+          "model_calls": 0,
+          "provider_operations": 2,
+          "route_plans": 2
+        },
+        "retries": {
+          "workflow_revisions": 1,
+          "route_retries": 1
+        },
+        "scores": {
+          "hard_constraints": {
+            "passed": 3,
+            "total": 4,
+            "pass_rate": 0.75
+          },
+          "budget_overrun": false,
+          "route_data_coverage": {
+            "provider_legs": 2,
+            "total_legs": 2,
+            "coverage": 1.0
+          },
+          "destination_source_coverage": {
+            "sourced_destinations": 1,
+            "total_destinations": 1,
+            "coverage": 1.0
+          },
+          "itinerary_completeness": {
+            "days_returned": 2,
+            "days_requested": 2,
+            "coverage": 1.0
+          },
+          "revision_success": false
+        }
+      }
+    }
+  ]
+}

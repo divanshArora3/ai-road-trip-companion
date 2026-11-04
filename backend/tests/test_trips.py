@@ -61,7 +61,7 @@ def test_streamed_plan_emits_actual_workflow_stages_and_saved_response():
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     assert 'event: stage\ndata: {"node":"validate_request","state":"started"}' in response.text
-    assert 'event: stage\ndata: {"node":"destination_ranking","state":"completed"}' in response.text
+    assert 'event: stage\ndata: {"node":"destination_ranking","state":"completed"' in response.text
     assert "event: complete\ndata:" in response.text
     assert '"trip_id"' in response.text
 

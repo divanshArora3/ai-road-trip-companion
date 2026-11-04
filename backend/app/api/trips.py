@@ -5,6 +5,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.exc import SQLAlchemyError
 from app.schemas.trip import TripPlanRequest, TripPlanResponse, TripModificationRequest, TripModificationResult, PlanRevisionRecord
 from app.agents.graph import build_trip_graph, build_trip_modification_graph
+from app.observability import execute_observed_graph, iter_observed_graph
 from app.services.modifications import parse_modification
 from app.services.places import PlacesNoResultsError, PlacesProviderError, PlacesRateLimitError, PlacesTimeoutError
 from app.services.trip_store import get_trip, get_trip_revisions, save_trip
@@ -22,8 +23,8 @@ def plan_trip(request: TripPlanRequest):
         graph = build_trip_graph()
         request_data = request.model_dump(mode="json")
         request_data["_provided_fields"] = sorted(request.model_fields_set)
-        result = graph.invoke({"request": request_data, "issues": []}, config={"recursion_limit": 20})
-        stored = save_trip(result["response"])
+        response, _observation = execute_observed_graph(graph, {"request": request_data, "issues": []}, run_type="plan")
+        stored = save_trip(response)
         return TripPlanResponse(**stored)
     except SQLAlchemyError as exc:
         raise HTTPException(status_code=503, detail="Trip database unavailable; plan was not saved.") from exc
@@ -49,56 +50,28 @@ def stream_plan_trip(request: TripPlanRequest):
     request_data["_provided_fields"] = sorted(request.model_fields_set)
 
     def events():
-        response_plan = None
-        active_node = None
         try:
             graph = build_trip_graph()
-            updates = graph.stream(
-                {"request": request_data, "issues": []},
-                config={"recursion_limit": 20},
-                stream_mode=["tasks", "updates"],
-            )
-            for mode, payload in updates:
-                if mode == "tasks":
-                    if "input" in payload:
-                        active_node = payload["name"]
-                        yield _sse("stage", {"node": payload["name"], "state": "started"})
-                    elif payload.get("error"):
-                        yield _sse("stage", {"node": payload["name"], "state": "failed"})
-                elif mode == "updates":
-                    for node, update in payload.items():
-                        if isinstance(update, dict) and update.get("response") is not None:
-                            response_plan = update["response"]
-                        yield _sse("stage", {"node": node, "state": "completed"})
-                        if node == active_node:
-                            active_node = None
+            response_plan = None
+            for event in iter_observed_graph(graph, {"request": request_data, "issues": []}, run_type="plan_stream"):
+                if event["kind"] == "stage":
+                    yield _sse("stage", {key: value for key, value in event.items() if key != "kind"})
+                elif event["kind"] == "result":
+                    response_plan = event["response"]
             if response_plan is None:
                 raise RuntimeError("Planning workflow finished without a response.")
-            stored = save_trip(response_plan)
-            yield _sse("complete", stored)
+            yield _sse("complete", save_trip(response_plan))
         except PlacesNoResultsError as exc:
-            if active_node:
-                yield _sse("stage", {"node": active_node, "state": "failed"})
             yield _sse("error", {"status": 404, "detail": str(exc)})
         except PlacesRateLimitError as exc:
-            if active_node:
-                yield _sse("stage", {"node": active_node, "state": "failed"})
             yield _sse("error", {"status": 503, "detail": str(exc)})
         except PlacesTimeoutError as exc:
-            if active_node:
-                yield _sse("stage", {"node": active_node, "state": "failed"})
             yield _sse("error", {"status": 504, "detail": str(exc)})
         except PlacesProviderError as exc:
-            if active_node:
-                yield _sse("stage", {"node": active_node, "state": "failed"})
             yield _sse("error", {"status": 502, "detail": str(exc)})
         except SQLAlchemyError:
-            if active_node:
-                yield _sse("stage", {"node": active_node, "state": "failed"})
             yield _sse("error", {"status": 503, "detail": "Trip database unavailable; plan was not saved."})
         except Exception:
-            if active_node:
-                yield _sse("stage", {"node": active_node, "state": "failed"})
             yield _sse("error", {"status": 500, "detail": "Trip planning failed. Check backend logs."})
 
     return StreamingResponse(
@@ -197,7 +170,7 @@ def modify_trip(request: TripModificationRequest):
             "recalculated_steps": list(dict.fromkeys(steps)),
         },
     }
-    result = build_trip_modification_graph().invoke(state, config={"recursion_limit": 20})["response"]
+    result, _observation = execute_observed_graph(build_trip_modification_graph(), state, run_type="modify")
     if plan.replace_destination_index is not None and result["destinations"][plan.replace_destination_index]["name"] == old_destination["name"]:
         return TripModificationResult(
             clarification_required=True,

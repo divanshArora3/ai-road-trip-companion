@@ -3,6 +3,7 @@ from pathlib import Path
 
 
 _default_database = Path(__file__).resolve().parents[1] / "data" / "roadwise.sqlite3"
+_default_observability_log = Path(__file__).resolve().parents[1] / "data" / "agent_runs.jsonl"
 
 
 class Settings(BaseSettings):
@@ -19,6 +20,7 @@ class Settings(BaseSettings):
     open_meteo_endpoint: str = "https://api.open-meteo.com/v1/forecast"
     frontend_origin: str = "http://localhost:5173"
     database_url: str = f"sqlite:///{_default_database}"
+    observability_log_path: str = str(_default_observability_log)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
