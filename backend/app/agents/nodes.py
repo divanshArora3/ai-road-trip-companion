@@ -543,7 +543,13 @@ def verify_plan(state: TripState) -> TripUpdate:
             has_failed_route = True
         findings.append({"code": "mandatory_stops", "category": "hard", "status": "failed" if missing else "passed", "message": f"Mandatory stops missing from route: {', '.join(missing)}." if missing else "All mandatory stops are included in the provider route.", "action": "Correct or resolve each mandatory stop." if missing else None})
     else:
-        findings.append({"code": "daily_driving_limit", "category": "hard", "status": "unverified", "message": route.get("reason") or "No provider route is available to verify driving time.", "action": "Configure a route provider or verify the route manually."})
+        route_reason = route.get("reason") or "No provider route is available to verify driving time."
+        route_action = (
+            "Retry after the route provider responds, or verify the route manually."
+            if "timed out" in route_reason.casefold()
+            else "Configure a route provider or verify the route manually."
+        )
+        findings.append({"code": "daily_driving_limit", "category": "hard", "status": "unverified", "message": route_reason, "action": route_action})
         for day in state.get("itinerary", []):
             hours = day.get("estimated_driving_hours")
             if hours is not None and hours > req["max_driving_hours_per_day"]:

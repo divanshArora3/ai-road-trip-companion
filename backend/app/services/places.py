@@ -174,7 +174,7 @@ class GeoapifyPlacesProvider:
     provider_name = "geoapify"
     geocoding_endpoint = "https://api.geoapify.com/v1/geocode/search"
     places_endpoint = "https://api.geoapify.com/v2/places"
-    categories = "tourism,entertainment,natural,leisure,national_park"
+    categories = "tourism.attraction,tourism.sights,entertainment,natural,leisure.park,leisure.picnic"
 
     def __init__(self, api_key: str, *, timeout_seconds: float = 10.0, client: httpx.Client | None = None):
         if not api_key:
@@ -188,6 +188,10 @@ class GeoapifyPlacesProvider:
             return []
         retrieved_at = datetime.now(timezone.utc)
         headers = {"x-api-key": self.api_key}
+        query_text = " ".join(queries).casefold()
+        categories = self.categories.split(",")
+        if any(term in query_text for term in ("food", "cuisine", "restaurant", "cafe")):
+            categories.extend(("catering.restaurant", "catering.cafe"))
         try:
             origin = queries[0].split(" near ")[-1].strip()
             geocoded = self.client.get(
@@ -205,7 +209,7 @@ class GeoapifyPlacesProvider:
             places_response = self.client.get(
                 self.places_endpoint,
                 params={
-                    "categories": self.categories,
+                    "categories": ",".join(categories),
                     "filter": f"circle:{longitude},{latitude},50000",
                     "bias": f"proximity:{longitude},{latitude}",
                     "limit": min(max_results, 20),
@@ -245,6 +249,8 @@ class GeoapifyPlacesProvider:
                 categories = props.get("categories") or []
                 datasource = props.get("datasource") or {}
                 raw = datasource.get("raw") or {}
+                if _is_nonpublic_or_infrastructure(raw):
+                    continue
                 osm_type, osm_id = raw.get("osm_type"), raw.get("osm_id")
                 osm_type = {"n": "node", "w": "way", "r": "relation"}.get(osm_type, osm_type)
                 source_url = (
@@ -288,6 +294,28 @@ class GeoapifyPlacesProvider:
         if response.status_code == 429:
             raise PlacesRateLimitError(f"Geoapify {api} rate limit reached.")
         response.raise_for_status()
+
+
+def _is_nonpublic_or_infrastructure(raw: dict) -> bool:
+    """Exclude provider-tagged private homes and transport infrastructure."""
+    access = str(raw.get("access") or "").casefold()
+    if access in {"private", "no"}:
+        return True
+    tourism = str(raw.get("tourism") or "").casefold()
+    historic = str(raw.get("historic") or "").casefold()
+    if raw.get("highway") and not tourism and not historic:
+        return True
+    building = str(raw.get("building") or "").casefold()
+    if building in {"house", "residential"} and not tourism and not historic:
+        return True
+    amenity = str(raw.get("amenity") or "").casefold()
+    if amenity in {"bus_station", "bus_terminal", "bus_depot"} and not tourism and not historic:
+        return True
+    name = str(raw.get("name") or "").casefold()
+    landuse = str(raw.get("landuse") or "").casefold()
+    if (landuse == "cemetery" or any(term in name for term in ("graveyard", "cemetery"))) and not historic:
+        return True
+    return False
 
 
 class OpenStreetMapProvider:

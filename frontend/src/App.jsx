@@ -331,7 +331,7 @@ function TripResult({ result, modificationText, setModificationText, modificatio
     <section className="overview-grid" aria-label="Trip overview">
       <div className="metric-card budget-metric"><span>Estimated trip total</span><strong>{money(result.expenses.total_inr)}</strong><small>{result.expenses.within_budget == null ? 'Budget check unavailable' : result.expenses.within_budget ? `Within ${money(result.budget_inr)} budget` : `Over budget by ${money(Math.abs(remaining || 0))}`}</small></div>
       <div className="metric-card"><span>Remaining budget</span><strong>{remaining == null ? 'Unavailable' : money(Math.abs(remaining))}</strong><small>{remaining == null ? 'Cannot be confirmed until all costs are known' : remaining < 0 ? 'Amount over your limit' : 'After estimated trip costs'}</small></div>
-      <div className="metric-card"><span>Road distance</span><strong>{route.total_distance_meters == null ? 'Unavailable' : `${(route.total_distance_meters / 1000).toFixed(1)} km`}</strong><small>{route.provider ? `Source: ${route.provider}` : 'No live route provider'}</small></div>
+      <div className="metric-card"><span>Road distance</span><strong>{route.total_distance_meters == null ? 'Unavailable' : `${(route.total_distance_meters / 1000).toFixed(1)} km`}</strong><small>{route.provider ? `Source: ${route.provider}` : route.reason || 'Live route data unavailable'}</small></div>
       <div className="metric-card"><span>Driving time</span><strong>{route.total_driving_duration_seconds == null ? 'Unavailable' : formatDuration(route.total_driving_duration_seconds)}</strong><small>Driving only; excludes activities and suggested breaks</small></div>
     </section>
 
@@ -346,7 +346,7 @@ function TripResult({ result, modificationText, setModificationText, modificatio
         {(result.itinerary || []).map(day => <DayCard day={day} routeAvailable={route.status === 'available'} dataMode={result.data_mode} key={day.day} />)}
       </div>
       {route.status === 'available' && <p className="source-note">Road distances and durations are provider estimates from {route.provider}. {route.date_specific_traffic_reason}</p>}
-      {route.status !== 'available' && <p className="unavailable-note">Live road distances and driving durations are unavailable. No route duration is inferred from destination samples.</p>}
+      {route.status !== 'available' && <p className="unavailable-note">{route.reason || 'Live road distances and driving durations are unavailable.'} No route duration is inferred from destination samples.</p>}
     </section>
 
     <section className="content-section budget-section">

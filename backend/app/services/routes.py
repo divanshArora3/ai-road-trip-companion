@@ -105,7 +105,7 @@ class GeoapifyRoutingProvider:
     routing_endpoint = "https://api.geoapify.com/v1/routing"
     source_url = "https://apidocs.geoapify.com/docs/routing/"
 
-    def __init__(self, api_key: str, *, timeout_seconds: float = 15.0, client: httpx.Client | None = None):
+    def __init__(self, api_key: str, *, timeout_seconds: float = 30.0, client: httpx.Client | None = None):
         if not api_key:
             raise RouteProviderError("GEOAPIFY_API_KEY is required for ROUTE_PROVIDER=geoapify.")
         self.api_key = api_key
