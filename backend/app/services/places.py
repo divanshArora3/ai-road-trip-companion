@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import re
 from typing import Protocol
 from urllib.parse import quote
 
@@ -216,6 +217,7 @@ class GeoapifyPlacesProvider:
             self._raise_for_response(places_response, "places")
             results: list[PlaceResult] = []
             seen: set[str] = set()
+            seen_labels: set[tuple[str, str]] = set()
             for feature in places_response.json().get("features", []):
                 props = feature.get("properties") or {}
                 geometry = feature.get("geometry") or {}
@@ -227,9 +229,19 @@ class GeoapifyPlacesProvider:
                     continue
                 place_id = props.get("place_id")
                 unique_key = place_id or f"{name}:{lat}:{lon}"
-                if unique_key in seen:
+                address = props.get("formatted")
+                label_key = (
+                    re.sub(r"\W+", " ", str(name).casefold()).strip(),
+                    re.sub(
+                        r"\W+",
+                        " ",
+                        str(address or f"{round(float(lat), 3)}:{round(float(lon), 3)}").casefold(),
+                    ).strip(),
+                )
+                if unique_key in seen or label_key in seen_labels:
                     continue
                 seen.add(unique_key)
+                seen_labels.add(label_key)
                 categories = props.get("categories") or []
                 datasource = props.get("datasource") or {}
                 raw = datasource.get("raw") or {}
@@ -247,7 +259,7 @@ class GeoapifyPlacesProvider:
                     name=str(name),
                     latitude=lat,
                     longitude=lon,
-                    address=props.get("formatted"),
+                    address=address,
                     primary_type=categories[0] if categories else None,
                     types=categories,
                     website_url=website,

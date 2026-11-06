@@ -89,9 +89,13 @@ def research_destinations(state: TripState) -> TripUpdate:
             settings.google_places_api_key,
             settings.geoapify_api_key,
         )
-        queries = place_queries(req["origin"], req["interests"])
+        # When the request names a required destination, research attractions
+        # there instead of returning landmarks clustered around the start.
+        # The route planner still receives the origin and all mandatory stops.
+        research_anchor = (req.get("mandatory_stops") or [req["origin"]])[0]
+        queries = place_queries(research_anchor, req["interests"])
         if state.get("research_query_hint"):
-            queries.append(f"{state['research_query_hint']} near {req['origin']}")
+            queries.append(f"{state['research_query_hint']} near {research_anchor}")
         places = places_provider.search(queries, max_results=10)
         if not places:
             raise PlacesNoResultsError("No matching places were returned by the configured provider.")
